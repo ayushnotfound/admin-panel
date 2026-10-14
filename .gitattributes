@@ -1,0 +1,3 @@
+# Keep every text file with Unix line endings (LF), on Windows too,
+# so git never shows "changes" that are only invisible line-ending flips.
+* text=auto eol=lf

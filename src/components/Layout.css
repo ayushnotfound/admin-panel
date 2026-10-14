@@ -1,0 +1,43 @@
+/* Two columns: fixed-width sidebar | the rest of the screen */
+.layout {
+  display: grid;
+  grid-template-columns: var(--sidebar-width) 1fr;
+  min-height: 100vh;
+}
+
+/* Right side: top bar stacked above the page content */
+.layout-main {
+  display: flex;
+  flex-direction: column;
+  min-width: 0; /* lets wide content (like tables) scroll instead of overflowing */
+}
+
+.layout-content {
+  flex: 1;
+  padding: 24px;
+}
+
+/* Hidden on desktop — only used when the mobile sidebar is open */
+.layout-backdrop {
+  display: none;
+}
+
+/* ===== Small screens (tablets & phones) ===== */
+@media (max-width: 768px) {
+  /* One column: the sidebar floats on top instead of taking space */
+  .layout {
+    grid-template-columns: 1fr;
+  }
+
+  .layout-backdrop {
+    display: block;
+    position: fixed;
+    inset: 0; /* top/right/bottom/left = 0 → covers the whole screen */
+    background: rgba(0, 0, 0, 0.4);
+    z-index: 10;
+  }
+
+  .layout-content {
+    padding: 16px;
+  }
+}

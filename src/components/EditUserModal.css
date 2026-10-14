@@ -1,0 +1,58 @@
+.modal {
+  margin: auto; /* center on screen */
+  width: min(440px, calc(100% - 32px));
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface);
+  color: var(--text);
+  padding: 0; /* padding lives on the form, so clicks on the edge = backdrop */
+  box-shadow: 0 20px 40px rgba(0, 0, 0, 0.25);
+}
+
+/* The dark layer behind the dialog (built into <dialog>) */
+.modal::backdrop {
+  background: rgba(0, 0, 0, 0.45);
+}
+
+.modal-body {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding: 24px;
+}
+
+.modal-title {
+  font-size: 1.2rem;
+}
+
+.modal-field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  flex: 1;
+  font-size: 0.9rem;
+  font-weight: 500;
+}
+
+/* "You can't change your own role" under the locked Role field */
+.modal-hint {
+  font-weight: 400;
+  font-size: 0.8rem;
+  color: var(--text-muted);
+}
+
+/* "Couldn't save: ..." */
+.modal-error {
+  color: var(--danger);
+  background: var(--danger-soft);
+  padding: 10px 12px;
+  border-radius: 8px;
+  font-size: 0.9rem;
+}
+
+.modal-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 8px;
+}
