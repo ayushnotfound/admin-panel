@@ -1,0 +1,87 @@
+.settings {
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+}
+
+.settings-role {
+  text-transform: capitalize;
+}
+
+/* "Loading…" / error message where the roles table will appear */
+.settings-table-message {
+  margin-top: 16px;
+}
+
+/* One setting: text on the left, control on the right */
+.settings-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 16px 0;
+  margin-top: 12px;
+  border-top: 1px solid var(--border);
+}
+
+.settings-label {
+  font-weight: 600;
+}
+
+.settings-hint {
+  font-size: 0.875rem;
+  color: var(--text-muted);
+}
+
+/* ===== On/off switch =====
+   The real checkbox is hidden; the slider span is what you see. */
+.switch {
+  position: relative;
+  width: 46px;
+  height: 26px;
+  flex-shrink: 0;
+}
+
+.switch input {
+  opacity: 0; /* invisible, but still clickable and keyboard-accessible */
+  width: 0;
+  height: 0;
+}
+
+/* The track */
+.switch-slider {
+  position: absolute;
+  inset: 0;
+  background: var(--border);
+  border-radius: 999px;
+  cursor: pointer;
+  transition: background 0.2s;
+}
+
+/* The round knob (drawn with ::before) */
+.switch-slider::before {
+  content: '';
+  position: absolute;
+  width: 20px;
+  height: 20px;
+  left: 3px;
+  top: 3px;
+  background: #fff;
+  border-radius: 50%;
+  transition: transform 0.2s;
+}
+
+/* Checked → colored track, knob slides right */
+.switch input:checked + .switch-slider {
+  background: var(--primary);
+}
+
+.switch input:checked + .switch-slider::before {
+  transform: translateX(20px);
+}
+
+/* Show a ring when focused with the keyboard (Tab key) */
+.switch input:focus-visible + .switch-slider {
+  outline: 2px solid var(--primary);
+  outline-offset: 2px;
+}

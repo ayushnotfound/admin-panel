@@ -1,0 +1,53 @@
+/* Status badge + date + who took the order, at the top */
+.order-summary {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  font-size: 0.9rem;
+  color: var(--text-muted);
+}
+
+.order-heading {
+  font-size: 0.8rem;
+  font-weight: 600;
+  color: var(--text-muted);
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  margin-bottom: 6px;
+}
+
+.order-muted {
+  font-size: 0.85rem;
+  color: var(--text-muted);
+}
+
+/* A slightly tighter table inside the pop-up */
+.order-items th,
+.order-items td {
+  padding: 8px 10px;
+}
+
+.order-items tfoot td {
+  font-weight: 600;
+  border-bottom: none;
+}
+
+/* The status timeline */
+.order-history {
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.order-history li {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+/* Many status buttons → let them wrap */
+.order-actions {
+  flex-wrap: wrap;
+}

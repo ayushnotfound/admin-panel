@@ -1,0 +1,27 @@
+# Render "Blueprint": tells render.com how to build and run this app as ONE web service
+# (Express serves both the API and the built React app). Step-by-step guide: DEPLOYMENT.md
+services:
+  - type: web
+    name: admin-panel
+    runtime: node
+    plan: free
+    # --include=dev: Vite (needed to BUILD React) is a dev dependency, and npm would
+    # otherwise skip dev dependencies because NODE_ENV is "production"
+    buildCommand: npm ci --include=dev && npm run build
+    startCommand: npm start
+    healthCheckPath: /api/health
+    envVars:
+      - key: NODE_ENV
+        value: production
+      # Your MongoDB Atlas connection string — Render asks you for it (it's a secret, so it's not in this file)
+      - key: MONGODB_URI
+        sync: false
+      # Render makes up long random secrets for these
+      - key: JWT_ACCESS_SECRET
+        generateValue: true
+      - key: JWT_REFRESH_SECRET
+        generateValue: true
+      # Public demo? Set to "true" to show the starter accounts on the login page
+      # (only do this with the demo data from `npm run seed` — anyone can then log in as admin!)
+      - key: VITE_SHOW_STARTER_ACCOUNTS
+        value: "false"

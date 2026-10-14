@@ -1,0 +1,113 @@
+# Putting the Admin Panel online
+
+The app goes online as **one web service**: Express runs the API *and* hands out the built React app, so the website and the API share one address (cookies just work, no CORS). The data lives in a free cloud MongoDB.
+
+```
+Browser ──https──▶ Render (Node.js: Express API + React files) ──▶ MongoDB Atlas (database)
+```
+
+You'll need free accounts on **GitHub**, **MongoDB Atlas** and **Render**. Nothing below costs money on the free plans.
+
+> ⏱️ Free Render services "sleep" after 15 minutes without visitors; the first visit after that takes ~30–60 seconds to wake up. Fine for a portfolio.
+
+---
+
+## 1. Put the code on GitHub
+
+Render deploys straight from a GitHub repository.
+
+1. Create an **empty** repository on github.com (no README — the project has one).
+2. In the project folder, connect and push it (GitHub shows these commands after step 1):
+   ```bash
+   git remote add origin https://github.com/<you>/<repo>.git
+   git push -u origin main
+   ```
+3. Check on GitHub that **`server/.env` is NOT there** (it's in `.gitignore`). If it ever gets pushed, treat the secrets as leaked: make new ones.
+
+## 2. Create the database (MongoDB Atlas)
+
+1. Sign up at [mongodb.com/atlas](https://www.mongodb.com/atlas) and create a **free cluster** (M0). Pick a region close to where you'll host the server.
+2. **Database Access** → *Add new database user* → username + a long generated password → role "Read and write to any database". Save the password somewhere safe.
+3. **Network Access** → *Add IP address* → **Allow access from anywhere (`0.0.0.0/0`)**. Render's free plan has no fixed IP address, so this is needed; the database is still protected by the username and password.
+4. **Connect** → *Drivers* → copy the connection string. It looks like
+   `mongodb+srv://<user>:<password>@cluster0.abcde.mongodb.net/?retryWrites=true&w=majority`
+5. Put your password in, and **add a database name before the `?`**:
+   `mongodb+srv://admin:S3cret@cluster0.abcde.mongodb.net/admin_panel?retryWrites=true&w=majority`
+
+   (If the password has symbols like `@` or `/`, they must be URL-encoded — easiest is to generate one with only letters and digits.)
+
+## 3. Create the web service (Render)
+
+The file **`render.yaml`** in the project already describes everything (build and start commands, health check, settings).
+
+1. Sign up at [render.com](https://render.com) with your GitHub account.
+2. **New → Blueprint** → choose your repository. Render reads `render.yaml`.
+3. It asks for the one value it can't know: **`MONGODB_URI`** → paste the connection string from step 2.5.
+4. Click **Apply**. Render now:
+   - installs everything and builds React (`npm ci --include=dev && npm run build`)
+   - makes up two long random secrets for `JWT_ACCESS_SECRET` / `JWT_REFRESH_SECRET`
+   - starts the server with `NODE_ENV=production` and checks `/api/health`
+5. When it says **Live**, open the `https://<name>.onrender.com` address. You should see the login page.
+
+## 4. Create the first account
+
+Accounts are only created by admins — so someone has to be the first one. Pick **one** option:
+
+**A. A real admin (for real use).** Run this on your own PC, pointed at the Atlas database. It creates one admin and deletes nothing:
+
+```powershell
+# PowerShell (Windows)
+$env:MONGODB_URI = "mongodb+srv://admin:S3cret@cluster0.abcde.mongodb.net/admin_panel?retryWrites=true&w=majority"
+npm run create-admin -w server -- "Your Name" you@example.com
+Remove-Item Env:MONGODB_URI
+```
+
+```bash
+# macOS / Linux
+MONGODB_URI="mongodb+srv://..." npm run create-admin -w server -- "Your Name" you@example.com
+```
+
+It prints a **temporary password**; log in with it and choose your own.
+
+**B. A public demo (for a portfolio).** Fill Atlas with the demo data from your PC — ⚠️ this **wipes** that database:
+
+```powershell
+$env:MONGODB_URI = "mongodb+srv://...atlas.../admin_panel?retryWrites=true&w=majority"
+npm run seed
+Remove-Item Env:MONGODB_URI
+```
+
+To show the demo logins on the login page, set **`VITE_SHOW_STARTER_ACCOUNTS`** to `true` in Render (*Environment*) and redeploy (it's read while building React). Remember: then **anyone** can log in as the demo admin and change things — re-run the seed now and then to reset.
+
+## 5. Check it works
+
+- `https://<name>.onrender.com/api/health` → `{"status":"ok","database":"connected"}`
+- Log in, refresh the page on `/orders` (it should stay there), log out.
+- In the browser's DevTools → Application → Cookies: `access_token` and `refresh_token` are **HttpOnly** and **Secure**.
+
+## Updating the live site
+
+Push to the `main` branch — Render rebuilds and redeploys automatically:
+
+```bash
+git push
+```
+
+## What's different in production
+
+| | Development (`npm run dev`) | Production (Render) |
+|---|---|---|
+| React | Vite dev server on :5173, proxies `/api` to :5000 | built files served by Express |
+| Cookies | `HttpOnly`, `SameSite=Strict` | also `Secure` (HTTPS only) |
+| Settings | `server/.env` | Render's *Environment* page |
+| Starter accounts on login page | shown | hidden (unless `VITE_SHOW_STARTER_ACCOUNTS=true`) |
+| `npm run seed` | allowed | refused (it would wipe real data) |
+| Proxy | none | `trust proxy` = 1, so the rate limit sees real visitor IPs |
+
+## Trying the production build on your own PC
+
+```powershell
+npm run build
+$env:NODE_ENV = "production"; $env:PORT = "5050"; npm start
+# open http://localhost:5050 — then stop with Ctrl+C and close the terminal (or remove the two variables)
+```

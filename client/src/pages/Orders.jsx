@@ -1,0 +1,212 @@
+import { useState } from 'react'
+import Pagination from '../components/Pagination'
+import SortHeader from '../components/SortHeader'
+import ListPlaceholder from '../components/ListPlaceholder'
+import OrderStatusBadge from '../components/OrderStatusBadge'
+import OrderDetailsModal from '../components/OrderDetailsModal'
+import NewOrderModal from '../components/NewOrderModal'
+import { useAuth } from '../context/AuthContext'
+import { useDebouncedValue } from '../hooks/useDebouncedValue'
+import { usePagedList } from '../hooks/usePagedList'
+import { getOrders } from '../api/orders'
+import { formatMoney } from '../utils/money'
+import { nextSort } from '../utils/sorting'
+import './Orders.css'
+
+const PAGE_SIZE = 10
+
+const columns = [
+  { key: 'orderNumber', label: 'Order', sortable: true, firstOrder: 'desc' },
+  { key: 'createdAt', label: 'Date', sortable: true, firstOrder: 'desc' },
+  { key: 'customer', label: 'Customer' },
+  { key: 'itemCount', label: 'Items', numeric: true },
+  { key: 'totalCents', label: 'Total', sortable: true, firstOrder: 'desc', numeric: true },
+  { key: 'status', label: 'Status' },
+  { key: 'createdBy', label: 'Taken by' },
+]
+
+const statusOptions = ['pending', 'paid', 'shipped', 'delivered', 'cancelled']
+
+const formatDate = (iso) => new Intl.DateTimeFormat(undefined, { dateStyle: 'medium' }).format(new Date(iso))
+
+// Orders page — everyone can see orders; employees and up can create them and move them forward
+function Orders() {
+  const { can } = useAuth()
+  const canCreate = can('create_orders')
+
+  // --- What's chosen on screen (the server does the work). Newest orders first. ---
+  const [search, setSearch] = useState('')
+  const debouncedSearch = useDebouncedValue(search.trim())
+  const [status, setStatus] = useState('')
+  const [from, setFrom] = useState('') // "YYYY-MM-DD" — exactly what <input type="date"> gives
+  const [to, setTo] = useState('')
+  const [sort, setSort] = useState({ key: 'createdAt', order: 'desc' })
+  const [page, setPage] = useState(1)
+
+  const { data, isLoading, error, reload } = usePagedList(getOrders, {
+    search: debouncedSearch,
+    status,
+    from,
+    to,
+    sort: sort.key,
+    order: sort.order,
+    page,
+    limit: PAGE_SIZE,
+  })
+
+  const [openOrder, setOpenOrder] = useState(null) // the order shown in the details pop-up
+  const [isCreating, setIsCreating] = useState(false)
+
+  const changeFilter = (setter) => (event) => {
+    setter(event.target.value)
+    setPage(1)
+  }
+
+  const handleSort = (column) => {
+    setSort((current) => nextSort(current, column))
+    setPage(1)
+  }
+
+  const clearFilters = () => {
+    setSearch('')
+    setStatus('')
+    setFrom('')
+    setTo('')
+    setPage(1)
+  }
+
+  // A new order was created → refresh the list and open it, so the next step is one click away
+  const handleCreated = (order) => {
+    setIsCreating(false)
+    reload()
+    setOpenOrder(order)
+  }
+
+  if (!data) {
+    return <ListPlaceholder loadingText="Loading orders…" error={error} onRetry={reload} what="orders" />
+  }
+
+  const hasFilters = search || status || from || to
+
+  return (
+    <div className="card">
+      <div className="list-toolbar">
+        <div>
+          <h2 className="list-title">Orders</h2>
+          <p className="list-count">
+            {data.total} {data.total === 1 ? 'order' : 'orders'}
+            {isLoading && ' · loading…'}
+          </p>
+        </div>
+
+        <div className="list-filters">
+          <input
+            className="input list-search"
+            type="search"
+            placeholder="Order number or customer…"
+            value={search}
+            onChange={changeFilter(setSearch)}
+            aria-label="Search orders"
+          />
+          <select className="input list-select" value={status} onChange={changeFilter(setStatus)} aria-label="Filter by status">
+            <option value="">Any status</option>
+            {statusOptions.map((option) => (
+              <option key={option} value={option}>
+                {option}
+              </option>
+            ))}
+          </select>
+          <label className="orders-date">
+            <span>From</span>
+            <input className="input" type="date" value={from} max={to || undefined} onChange={changeFilter(setFrom)} />
+          </label>
+          <label className="orders-date">
+            <span>To</span>
+            <input className="input" type="date" value={to} min={from || undefined} onChange={changeFilter(setTo)} />
+          </label>
+          {hasFilters && (
+            <button className="btn btn-small" onClick={clearFilters}>
+              Clear
+            </button>
+          )}
+          {canCreate && (
+            <button className="btn btn-primary" onClick={() => setIsCreating(true)}>
+              + New order
+            </button>
+          )}
+        </div>
+      </div>
+
+      {error && (
+        <div className="alert alert-error list-alert" role="alert">
+          <span>Couldn't refresh the list: {error}</span>
+          <button className="btn btn-small" onClick={reload}>
+            Try again
+          </button>
+        </div>
+      )}
+
+      <div className={isLoading ? 'table-wrapper list-busy' : 'table-wrapper'} aria-busy={isLoading}>
+        <table className="table">
+          <thead>
+            <tr>
+              {columns.map((col) => (
+                <SortHeader key={col.key} column={col} sort={sort} onSort={handleSort} />
+              ))}
+              <th>
+                <span className="visually-hidden">Actions</span>
+              </th>
+            </tr>
+          </thead>
+
+          <tbody>
+            {data.items.map((order) => (
+              <tr key={order.id} className={order.status === 'cancelled' ? 'row-muted' : undefined}>
+                <td className="cell-strong">{order.orderNumber}</td>
+                <td>{formatDate(order.createdAt)}</td>
+                <td>
+                  {order.customer.name}
+                  {order.customer.email && <span className="cell-sub">{order.customer.email}</span>}
+                </td>
+                <td className="num">{order.itemCount}</td>
+                <td className="num">{formatMoney(order.totalCents)}</td>
+                <td>
+                  <OrderStatusBadge status={order.status} />
+                </td>
+                <td>{order.createdBy.name}</td>
+                <td>
+                  <button className="btn btn-small" onClick={() => setOpenOrder(order)}>
+                    View
+                  </button>
+                </td>
+              </tr>
+            ))}
+
+            {data.items.length === 0 && (
+              <tr>
+                <td colSpan={columns.length + 1} className="list-empty">
+                  {hasFilters ? 'No orders match these filters.' : 'No orders yet.'}
+                </td>
+              </tr>
+            )}
+          </tbody>
+        </table>
+      </div>
+
+      <Pagination
+        currentPage={data.page}
+        totalPages={data.pages}
+        totalItems={data.total}
+        pageSize={data.limit}
+        onPageChange={setPage}
+      />
+
+      {openOrder && (
+        <OrderDetailsModal key={openOrder.id} order={openOrder} onChanged={reload} onClose={() => setOpenOrder(null)} />
+      )}
+      {isCreating && <NewOrderModal onCreated={handleCreated} onClose={() => setIsCreating(false)} />}
+    </div>
+  )
+}
+
+export default Orders

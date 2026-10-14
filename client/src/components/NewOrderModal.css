@@ -1,0 +1,55 @@
+.new-order-heading {
+  font-size: 0.8rem;
+  font-weight: 600;
+  color: var(--text-muted);
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+}
+
+.new-order-lines {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+/* One line: [product ▾] [qty] [line total] [✕] */
+.new-order-line {
+  display: grid;
+  grid-template-columns: 1fr 80px 90px auto;
+  align-items: center;
+  gap: 8px;
+}
+
+.new-order-line-total {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+  font-size: 0.9rem;
+}
+
+/* "+ Add another product" on the left, the total on the right */
+.new-order-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.new-order-total {
+  font-size: 1rem;
+}
+
+.new-order-total strong {
+  font-size: 1.15rem;
+  margin-left: 8px;
+}
+
+/* On phones: product on its own line, the rest below it */
+@media (max-width: 520px) {
+  .new-order-line {
+    grid-template-columns: 1fr 1fr auto;
+  }
+
+  .new-order-line select {
+    grid-column: 1 / -1;
+  }
+}

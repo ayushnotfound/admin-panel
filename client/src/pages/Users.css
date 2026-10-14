@@ -1,0 +1,6 @@
+/* The list layout (toolbar, filters, table states) is shared — see "List pages" in index.css */
+
+/* Little "You" label next to your own name */
+.users-you {
+  margin-left: 8px;
+}

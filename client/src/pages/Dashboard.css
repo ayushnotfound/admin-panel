@@ -1,0 +1,96 @@
+.dashboard {
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+}
+
+.dashboard-welcome {
+  color: var(--text-muted);
+}
+
+.dashboard-welcome strong {
+  color: var(--text);
+}
+
+/* 4 cards per row on desktop → 2 on tablet → 1 on phone.
+   auto-fit + minmax does this automatically, no media query needed! */
+.dashboard-stats {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+  gap: 16px;
+}
+
+/* 2 charts side by side on wide screens, stacked on smaller ones */
+.dashboard-charts {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 420px), 1fr));
+  gap: 16px;
+}
+
+.dashboard-chart-title {
+  font-size: 1rem;
+  font-weight: 600;
+}
+
+.dashboard-chart-subtitle {
+  font-size: 0.85rem;
+  color: var(--text-muted);
+  margin-bottom: 12px;
+}
+
+/* "Latest orders" + "Running low", side by side on wide screens */
+.dashboard-lists {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 420px), 1fr));
+  gap: 16px;
+  align-items: start;
+}
+
+/* Card title on the left, "All orders →" on the right */
+.dashboard-list-header {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  margin-bottom: 8px;
+}
+
+.dashboard-link {
+  font-size: 0.85rem;
+  color: var(--primary);
+}
+
+.dashboard-link:hover {
+  text-decoration: underline;
+}
+
+.dashboard-list {
+  list-style: none;
+}
+
+/* One row: details on the left, amount/badge on the right */
+.dashboard-list li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 0;
+  border-bottom: 1px solid var(--border);
+  font-size: 0.9rem;
+}
+
+.dashboard-list li:last-child {
+  border-bottom: none;
+}
+
+.dashboard-list-end {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-variant-numeric: tabular-nums;
+}
+
+.dashboard-empty {
+  color: var(--text-muted);
+  font-size: 0.9rem;
+  padding: 12px 0;
+}

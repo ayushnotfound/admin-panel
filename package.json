@@ -1,24 +1,24 @@
 {
-  "name": "main-project",
+  "name": "admin-panel",
   "private": true,
-  "version": "0.0.0",
-  "type": "module",
-  "scripts": {
-    "dev": "vite",
-    "build": "vite build",
-    "lint": "oxlint",
-    "preview": "vite preview"
+  "workspaces": [
+    "client",
+    "server"
+  ],
+  "engines": {
+    "node": ">=22.9"
   },
-  "dependencies": {
-    "react": "^19.2.8",
-    "react-dom": "^19.2.8",
-    "react-router-dom": "^7.18.4"
+  "scripts": {
+    "dev": "concurrently --names server,client --prefix-colors green,cyan --kill-others-on-fail \"npm run dev -w server\" \"npm run dev -w client\"",
+    "dev:client": "npm run dev -w client",
+    "dev:server": "npm run dev -w server",
+    "seed": "npm run seed -w server",
+    "test": "npm test -w server",
+    "lint": "npm run lint --workspaces",
+    "build": "npm run build -w client",
+    "start": "npm start -w server"
   },
   "devDependencies": {
-    "@types/react": "^19.2.18",
-    "@types/react-dom": "^19.2.7",
-    "@vitejs/plugin-react": "^6.1.1",
-    "oxlint": "^1.81.0",
-    "vite": "^8.3.0"
+    "concurrently": "^10.0.6"
   }
 }

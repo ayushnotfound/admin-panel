@@ -1,0 +1,11 @@
+/* The list layout (toolbar, filters, table states) is shared — see "List pages" in index.css */
+
+/* "Archived" label next to the product name */
+.products-archived {
+  margin-left: 8px;
+}
+
+/* "Low" label before the stock number */
+.products-low {
+  margin-right: 8px;
+}

@@ -1,0 +1,447 @@
+/* ===== Design tokens (CSS variables) =====
+   All colors and sizes live here in one place.
+   Components use var(--name) instead of hard-coded values,
+   so in Step 3 we can switch to dark mode by changing only these. */
+:root {
+  --bg: #f3f4f6;            /* page background */
+  --surface: #ffffff;       /* cards, sidebar, top bar */
+  --text: #1f2937;          /* main text */
+  --text-muted: #6b7280;    /* secondary text */
+  --border: #e5e7eb;
+  --primary: #4f46e5;       /* brand color (buttons, active link) */
+  --primary-soft: #eef2ff;  /* light version of the brand color */
+  --on-primary: #ffffff;    /* text on top of the brand color */
+  --chart: #4f46e5;         /* bars & lines in charts */
+  --success: #15803d;       /* "went up" / Active */
+  --success-soft: #dcfce7;
+  --danger: #b91c1c;        /* "went down" / Delete / errors */
+  --danger-soft: #fee2e2;
+  --warning: #b45309;       /* "pending" / "low stock" */
+  --warning-soft: #fef3c7;
+
+  --sidebar-width: 240px;
+  --topbar-height: 64px;
+  --radius: 12px;
+  --shadow: 0 1px 3px rgba(0, 0, 0, 0.08);
+
+  color-scheme: light; /* tells the browser to draw light scrollbars/inputs */
+}
+
+/* ===== Dark mode =====
+   When <html data-theme="dark">, these values replace the ones above.
+   Every component uses var(--...), so they all switch automatically. */
+[data-theme='dark'] {
+  --bg: #0f172a;
+  --surface: #1e293b;
+  --text: #e5e7eb;
+  --text-muted: #94a3b8;
+  --border: #334155;
+  --primary: #818cf8;
+  --primary-soft: rgba(129, 140, 248, 0.15);
+  --on-primary: #0f172a;
+  --chart: #7c83f6;
+  --success: #4ade80;
+  --success-soft: rgba(74, 222, 128, 0.15);
+  --danger: #f87171;
+  --danger-soft: rgba(248, 113, 113, 0.15);
+  --warning: #fbbf24;
+  --warning-soft: rgba(251, 191, 36, 0.15);
+  --shadow: 0 1px 3px rgba(0, 0, 0, 0.4);
+
+  color-scheme: dark;
+}
+
+/* ===== Basic CSS reset =====
+   Browsers add their own default margins/padding.
+   We remove them so every browser starts from the same place. */
+*,
+*::before,
+*::after {
+  box-sizing: border-box; /* width includes padding + border */
+  margin: 0;
+  padding: 0;
+}
+
+body {
+  font-family: system-ui, 'Segoe UI', Roboto, sans-serif;
+  line-height: 1.5;
+  color: var(--text);
+  background: var(--bg);
+  transition: background-color 0.2s, color 0.2s; /* smooth theme switch */
+}
+
+/* Card titles — same size on every page */
+h2 {
+  font-size: 1.15rem;
+}
+
+a {
+  color: inherit;
+  text-decoration: none;
+}
+
+button {
+  font: inherit;
+  cursor: pointer;
+}
+
+/* ===== Shared helper class =====
+   A white box with rounded corners — reused by many pages. */
+.card {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow);
+  padding: 20px;
+}
+
+/* Full-screen "Loading…" shown while we check who is logged in */
+.page-loading {
+  min-height: 100vh;
+  display: grid;
+  place-items: center;
+  color: var(--text-muted);
+}
+
+/* Small pill-shaped labels (stat changes, user status, roles) */
+.badge {
+  display: inline-block;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 0.75rem;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.badge-up {
+  color: var(--success);
+  background: var(--success-soft);
+}
+
+.badge-down {
+  color: var(--danger);
+  background: var(--danger-soft);
+}
+
+.badge-neutral {
+  color: var(--text-muted);
+  background: var(--bg);
+}
+
+.badge-warning {
+  color: var(--warning);
+  background: var(--warning-soft);
+}
+
+.badge-info {
+  color: var(--primary);
+  background: var(--primary-soft);
+}
+
+/* Text for screen readers only (e.g. a column header with no visible label) */
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+/* Role names and statuses are stored lower-case ("manager"); show them as "Manager" */
+.capitalize {
+  text-transform: capitalize;
+}
+
+/* ===== Buttons ===== */
+.btn {
+  padding: 8px 14px;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--text);
+  font-weight: 500;
+  font-size: 0.9rem;
+}
+
+.btn:hover:not(:disabled) {
+  border-color: var(--primary);
+}
+
+.btn:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.btn-primary {
+  background: var(--primary);
+  border-color: var(--primary);
+  color: var(--on-primary);
+}
+
+.btn-danger {
+  color: var(--danger);
+}
+
+.btn-small {
+  padding: 4px 10px;
+  font-size: 0.8rem;
+}
+
+/* ===== Form inputs ===== */
+.input {
+  width: 100%;
+  padding: 9px 12px;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--text);
+  font: inherit;
+}
+
+.input:focus {
+  outline: 2px solid var(--primary);
+  outline-offset: -1px;
+}
+
+/* Read-only fields (e.g. your email on the Profile page) */
+.input:disabled {
+  background: var(--bg);
+  color: var(--text-muted);
+  cursor: not-allowed;
+}
+
+/* A field the server said is wrong gets a red border */
+.input[aria-invalid='true'] {
+  border-color: var(--danger);
+}
+
+/* ===== Forms ===== */
+/* Fields stacked on top of each other with even spacing */
+.form {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+/* Two fields side by side (e.g. Price + Stock); stacked on narrow screens */
+.form-row {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
+  gap: 14px;
+}
+
+/* A checkbox with its text on one line */
+.form-check {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 0.9rem;
+  font-weight: 500;
+}
+
+.form-check input {
+  width: 16px;
+  height: 16px;
+  accent-color: var(--primary);
+}
+
+/* A block set apart with a thin line (e.g. "Active" / "Password" in a pop-up) */
+.form-section {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding-top: 14px;
+  border-top: 1px solid var(--border);
+}
+
+/* The row of buttons at the bottom of a form */
+.form-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+/* ===== Messages ===== */
+/* A coloured box for "Saved!" or "Couldn't save: ..." */
+.alert {
+  padding: 10px 12px;
+  border-radius: 8px;
+  font-size: 0.9rem;
+}
+
+.alert-error {
+  color: var(--danger);
+  background: var(--danger-soft);
+}
+
+.alert-success {
+  color: var(--success);
+  background: var(--success-soft);
+}
+
+/* ===== Tables ===== */
+/* Lets wide tables scroll sideways on phones instead of breaking the layout */
+.table-wrapper {
+  overflow-x: auto;
+}
+
+.table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.9rem;
+}
+
+.table th,
+.table td {
+  text-align: left;
+  padding: 12px;
+  border-bottom: 1px solid var(--border);
+  white-space: nowrap;
+}
+
+.table th {
+  font-size: 0.8rem;
+  font-weight: 600;
+  color: var(--text-muted);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+.table tbody tr:hover {
+  background: var(--bg);
+}
+
+/* Numbers (prices, quantities) line up on the right, with equal-width digits */
+.table .num {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+/* ===== List pages (Users, Products, Orders) =====
+   The same layout everywhere: title + count on the left, search/filters/"Add" on the right,
+   then the table and the pagination. */
+.list-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin-bottom: 16px;
+}
+
+.list-title {
+  font-size: 1.1rem;
+}
+
+/* "25 users · loading…" under the title */
+.list-count {
+  font-size: 0.85rem;
+  color: var(--text-muted);
+}
+
+.list-filters {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.list-search {
+  width: 240px;
+}
+
+.list-select {
+  width: auto;
+  text-transform: capitalize;
+}
+
+/* Error message (+ "Try again") above the table */
+.list-alert {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 12px;
+}
+
+/* While the next page loads, the old one stays visible but faded */
+.list-busy {
+  opacity: 0.6;
+  transition: opacity 0.15s;
+}
+
+/* "Loading…" / "Couldn't load…" in place of the table */
+.list-message {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+  padding: 32px;
+  text-align: center;
+  color: var(--text-muted);
+}
+
+.table td.list-empty {
+  text-align: center;
+  color: var(--text-muted);
+  padding: 32px;
+}
+
+/* Buttons at the end of a row */
+.row-actions {
+  display: flex;
+  gap: 6px;
+}
+
+/* Greyed-out rows (deactivated users, archived products) */
+.row-muted td {
+  color: var(--text-muted);
+}
+
+.cell-strong {
+  font-weight: 500;
+}
+
+/* Small grey second line in a cell, e.g. the SKU under a product name */
+.cell-sub {
+  display: block;
+  font-size: 0.8rem;
+  color: var(--text-muted);
+}
+
+/* Sortable column headers: buttons that look like plain text */
+.sort-btn {
+  background: none;
+  border: none;
+  color: inherit;
+  font: inherit;
+  text-transform: inherit;
+  letter-spacing: inherit;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.sort-icon {
+  font-size: 0.7rem;
+  opacity: 0.7;
+}
+
+@media (max-width: 600px) {
+  .list-filters,
+  .list-search {
+    width: 100%;
+  }
+
+  .list-select {
+    flex: 1;
+  }
+}
+
+/* Visible keyboard focus for buttons and links */
+button:focus-visible,
+a:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 2px;
+}

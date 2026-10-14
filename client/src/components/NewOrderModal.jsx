@@ -1,0 +1,211 @@
+import { useEffect, useState } from 'react'
+import Modal from './Modal'
+import FormField from './FormField'
+import { getProducts } from '../api/products'
+import { createOrder } from '../api/orders'
+import { formatMoney } from '../utils/money'
+import './NewOrderModal.css'
+
+const MAX_LINES = 20 // the server's limit too
+
+// Each order line needs a stable `key` for React, even after lines are removed
+let lastLineKey = 0
+const newLine = () => ({ key: ++lastLineKey, productId: '', quantity: '1' })
+
+// The "New order" pop-up. Props: onCreated(order), onClose()
+function NewOrderModal({ onCreated, onClose }) {
+  // The products you can sell: active ones, A→Z. 100 is plenty for this shop; a big shop would
+  // search as you type instead of loading every product into one drop-down.
+  const [products, setProducts] = useState(null)
+  const [loadError, setLoadError] = useState('')
+
+  useEffect(() => {
+    let ignore = false
+    getProducts({ archived: 'false', sort: 'name', limit: 100 })
+      .then((data) => {
+        if (!ignore) setProducts(data.items)
+      })
+      .catch((error) => {
+        if (!ignore) setLoadError(error.message)
+      })
+    return () => {
+      ignore = true
+    }
+  }, [])
+
+  const [customer, setCustomer] = useState({ name: '', email: '', phone: '' })
+  const [lines, setLines] = useState(() => [newLine()])
+  const [errors, setErrors] = useState({})
+  const [generalError, setGeneralError] = useState('')
+  const [isSaving, setIsSaving] = useState(false)
+
+  const productById = new Map((products ?? []).map((product) => [product.id, product]))
+
+  const handleCustomerChange = (event) => {
+    const { name, value } = event.target
+    setCustomer((prev) => ({ ...prev, [name]: value }))
+  }
+
+  // Change one field of one line (lines are replaced, never edited in place — React needs new objects)
+  const updateLine = (key, field, value) => {
+    setLines((prev) => prev.map((line) => (line.key === key ? { ...line, [field]: value } : line)))
+  }
+  const removeLine = (key) => setLines((prev) => prev.filter((line) => line.key !== key))
+  const addLine = () => setLines((prev) => [...prev, newLine()])
+
+  // The running total, just for showing — the server works out the real one from its own prices
+  const total = lines.reduce((sum, line) => {
+    const product = productById.get(line.productId)
+    const quantity = Number(line.quantity)
+    return product && quantity > 0 ? sum + product.priceCents * quantity : sum
+  }, 0)
+
+  const handleSubmit = async (event) => {
+    event.preventDefault()
+    setErrors({})
+    setGeneralError('')
+
+    const chosen = lines.filter((line) => line.productId)
+    if (chosen.length === 0) {
+      setGeneralError('Choose at least one product.')
+      return
+    }
+
+    setIsSaving(true)
+    try {
+      const order = await createOrder({
+        customer,
+        // Only ids and quantities — never prices (the server would ignore them anyway)
+        items: chosen.map((line) => ({ productId: line.productId, quantity: Number(line.quantity) })),
+      })
+      onCreated(order)
+    } catch (error) {
+      const fieldErrors = error.errors ?? {}
+      setErrors(fieldErrors)
+      // Customer field errors appear under those fields; anything else (stock, items) up here
+      const otherProblems = Object.entries(fieldErrors)
+        .filter(([field]) => !field.startsWith('customer.'))
+        .map(([, message]) => message)
+      setGeneralError(otherProblems[0] ?? (Object.keys(fieldErrors).length ? '' : error.message))
+      setIsSaving(false)
+    }
+  }
+
+  return (
+    <Modal title="New order" onClose={onClose} wide>
+      {!products && !loadError && <p className="field-hint">Loading products…</p>}
+      {loadError && (
+        <p className="alert alert-error" role="alert">
+          Couldn't load the products: {loadError}
+        </p>
+      )}
+
+      {products && (
+        <form className="form" onSubmit={handleSubmit}>
+          <h3 className="new-order-heading">Customer</h3>
+          <FormField label="Name" error={errors['customer.name']}>
+            <input
+              className="input"
+              name="name"
+              value={customer.name}
+              onChange={handleCustomerChange}
+              aria-invalid={Boolean(errors['customer.name'])}
+              required
+            />
+          </FormField>
+          <div className="form-row">
+            <FormField label="Email" error={errors['customer.email']} hint="Optional">
+              <input
+                className="input"
+                type="email"
+                name="email"
+                value={customer.email}
+                onChange={handleCustomerChange}
+                aria-invalid={Boolean(errors['customer.email'])}
+              />
+            </FormField>
+            <FormField label="Phone" error={errors['customer.phone']} hint="Optional">
+              <input className="input" type="tel" name="phone" value={customer.phone} onChange={handleCustomerChange} />
+            </FormField>
+          </div>
+
+          <h3 className="new-order-heading">Products</h3>
+          <div className="new-order-lines">
+            {lines.map((line, index) => {
+              const product = productById.get(line.productId)
+              // Products already used on another line can't be picked twice
+              const usedElsewhere = new Set(lines.filter((other) => other.key !== line.key).map((other) => other.productId))
+              return (
+                <div key={line.key} className="new-order-line">
+                  <select
+                    className="input"
+                    value={line.productId}
+                    onChange={(e) => updateLine(line.key, 'productId', e.target.value)}
+                    aria-label={`Product ${index + 1}`}
+                  >
+                    <option value="">Choose a product…</option>
+                    {products.map((option) => (
+                      <option key={option.id} value={option.id} disabled={option.stock === 0 || usedElsewhere.has(option.id)}>
+                        {option.name} — {formatMoney(option.priceCents)}
+                        {option.stock === 0 ? ' (out of stock)' : ` (${option.stock} in stock)`}
+                      </option>
+                    ))}
+                  </select>
+                  <input
+                    className="input new-order-qty"
+                    type="number"
+                    min="1"
+                    max={product?.stock ?? 1000}
+                    step="1"
+                    value={line.quantity}
+                    onChange={(e) => updateLine(line.key, 'quantity', e.target.value)}
+                    aria-label={`Quantity ${index + 1}`}
+                    required
+                  />
+                  <span className="new-order-line-total num">
+                    {product ? formatMoney(product.priceCents * (Number(line.quantity) || 0)) : '—'}
+                  </span>
+                  <button
+                    type="button"
+                    className="btn btn-small"
+                    onClick={() => removeLine(line.key)}
+                    disabled={lines.length === 1}
+                    aria-label={`Remove line ${index + 1}`}
+                  >
+                    ✕
+                  </button>
+                </div>
+              )
+            })}
+          </div>
+
+          <div className="new-order-footer">
+            <button type="button" className="btn btn-small" onClick={addLine} disabled={lines.length >= MAX_LINES}>
+              + Add another product
+            </button>
+            <p className="new-order-total">
+              Total <strong>{formatMoney(total)}</strong>
+            </p>
+          </div>
+
+          {generalError && (
+            <p className="alert alert-error" role="alert">
+              {generalError}
+            </p>
+          )}
+
+          <div className="form-actions">
+            <button type="button" className="btn" onClick={onClose}>
+              Cancel
+            </button>
+            <button type="submit" className="btn btn-primary" disabled={isSaving}>
+              {isSaving ? 'Creating…' : 'Create order'}
+            </button>
+          </div>
+        </form>
+      )}
+    </Modal>
+  )
+}
+
+export default NewOrderModal

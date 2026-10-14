@@ -1,0 +1,20 @@
+/* Role names are stored lower-case ("manager"); show them as "Manager" */
+.user-form-role,
+.user-form-role option {
+  text-transform: capitalize;
+}
+
+/* (.form-section and .form-check are shared — see "Forms" in index.css) */
+
+.user-form-section-title {
+  font-size: 0.9rem;
+  font-weight: 500;
+}
+
+/* Hint on the left, "Reset password" button on the right */
+.user-form-reset {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}

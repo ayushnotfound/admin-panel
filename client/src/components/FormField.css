@@ -1,0 +1,21 @@
+.field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  font-size: 0.9rem;
+  font-weight: 500;
+}
+
+/* "At least 8 characters…" under a field */
+.field-hint {
+  font-weight: 400;
+  font-size: 0.8rem;
+  color: var(--text-muted);
+}
+
+/* "Current password is wrong" under a field */
+.field-error {
+  font-weight: 400;
+  font-size: 0.8rem;
+  color: var(--danger);
+}
