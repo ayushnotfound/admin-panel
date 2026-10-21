@@ -10,6 +10,10 @@ import {
 } from '../utils/tokens.js'
 import { userFromAccessToken } from '../middleware/requireAuth.js'
 import { HttpError } from '../utils/HttpError.js'
+import { logActivity, changedFields } from '../utils/activity.js'
+
+// In the activity log, account entries are about yourself: you are both the actor and the target
+const self = (user) => ({ id: user._id, label: user.name })
 
 // The "session" answer used by login, /me and change-password (see API.md → "The session object").
 // React needs all three: who you are, what you may do, and which roles you may hand out.
@@ -39,6 +43,8 @@ export async function login(req, res) {
 
   user.lastLoginAt = new Date()
   await user.save()
+  // Only SUCCESSFUL sign-ins are logged (failed ones are handled by the rate limit)
+  await logActivity(user, 'account.signed_in', self(user))
 
   setAuthCookies(res, user)
   res.json(sessionFor(user))
@@ -90,8 +96,13 @@ export async function getMe(req, res) {
 
 // PATCH /api/auth/me — change your own name/phone (validation removed everything else)
 export async function updateMe(req, res) {
+  const before = req.user.toObject()
   Object.assign(req.user, req.valid.body)
   await req.user.save()
+
+  const changes = changedFields(before, req.user, ['name', 'phone'])
+  if (changes.length > 0) await logActivity(req.user, 'account.profile_updated', self(req.user), changes)
+
   res.json(sessionFor(req.user))
 }
 
@@ -116,6 +127,7 @@ export async function changePassword(req, res) {
   user.mustChangePassword = false
   user.tokenVersion += 1 // logs out every OTHER device (their refresh tokens have the old number)
   await user.save()
+  await logActivity(user, 'account.password_changed', self(user)) // that it happened — never the password
 
   setAuthCookies(res, user) // ...but THIS device gets new passes with the new number
   res.json(sessionFor(user))

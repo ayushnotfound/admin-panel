@@ -23,6 +23,7 @@ export const PERMISSIONS = {
   view_users: 'View users',
   manage_users: 'Add, edit & deactivate users',
   delete_users: 'Delete users',
+  view_activity: 'View activity log',
   manage_settings: 'Open settings',
 }
 

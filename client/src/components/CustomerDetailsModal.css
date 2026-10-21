@@ -1,0 +1,54 @@
+/* Email · phone, under the customer's name */
+.customer-contact {
+  margin-top: -8px; /* sits close to the title it belongs to */
+  font-size: 0.9rem;
+  color: var(--text-muted);
+}
+
+/* The four totals in a row of small boxes (two per row on phones) */
+.customer-stats {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 10px;
+}
+
+.customer-stats div {
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+}
+
+.customer-stats dt {
+  font-size: 0.75rem;
+  color: var(--text-muted);
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+}
+
+.customer-stats dd {
+  margin: 4px 0 0;
+  font-size: 1.05rem;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.customer-heading {
+  font-size: 0.8rem;
+  font-weight: 600;
+  color: var(--text-muted);
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  margin-bottom: 6px;
+}
+
+/* A slightly tighter table inside the pop-up */
+.customer-orders th,
+.customer-orders td {
+  padding: 8px 10px;
+}
+
+@media (max-width: 560px) {
+  .customer-stats {
+    grid-template-columns: repeat(2, 1fr);
+  }
+}

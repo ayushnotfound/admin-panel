@@ -30,6 +30,9 @@ export const newPasswordField = z
   .refine((password) => /[A-Za-z]/.test(password), 'Password needs at least one letter')
   .refine((password) => /[0-9]/.test(password), 'Password needs at least one number')
 
+// A day, as <input type="date"> sends it: "2026-10-14" (used by the From/To filters of lists)
+export const dateField = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Use the format YYYY-MM-DD')
+
 // A MongoDB id: 24 hexadecimal characters
 export const objectIdField = z.string('Id is required').regex(/^[a-f\d]{24}$/i, 'Invalid id')
 

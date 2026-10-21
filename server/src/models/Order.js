@@ -43,7 +43,8 @@ const orderSchema = new mongoose.Schema(
   {
     orderNumber: { type: String, required: true, unique: true }, // "ORD-01001"
 
-    // The customer is stored inside the order (there's no separate customers collection)
+    // The customer is stored inside the order (there's no separate customers collection).
+    // The Customers page adds up all orders with the same email (customersController.js).
     customer: {
       name: { type: String, required: true, trim: true },
       email: { type: String, trim: true, lowercase: true, default: '' },
@@ -86,6 +87,8 @@ const orderSchema = new mongoose.Schema(
 // can jump straight to the right orders instead of reading every single one.
 orderSchema.index({ createdAt: -1 })
 orderSchema.index({ status: 1, createdAt: -1 })
+// ...and one customer's orders (the Customers page, which groups orders by email)
+orderSchema.index({ 'customer.email': 1, createdAt: -1 })
 
 const Order = mongoose.model('Order', orderSchema)
 

@@ -180,4 +180,20 @@ describe('GET /api/orders', () => {
 
     await asViewer.get('/api/orders?from=10-01-2026').expect(400)
   })
+
+  it('lists one customer\'s orders with an exact customerEmail (not "contains")', async () => {
+    const asViewer = await loginAs(await createUser({ role: 'viewer' }))
+    const product = await createProduct()
+    const base = { items: [{ product: product._id, name: 'P', sku: 'P', priceCents: 100, quantity: 1 }], totalCents: 100, itemCount: 1, createdBy: { id: product._id, name: 'X' } }
+    await Order.create([
+      { ...base, orderNumber: 'ORD-01001', customer: { name: 'Ann', email: 'ann@example.com' } },
+      { ...base, orderNumber: 'ORD-01002', customer: { name: 'Joann', email: 'joann@example.com' } },
+      { ...base, orderNumber: 'ORD-01003', customer: { name: 'Ann', email: 'ann@example.com' } },
+    ])
+
+    const res = await asViewer.get('/api/orders?customerEmail=Ann@Example.com&sort=orderNumber&order=asc').expect(200)
+    assert.deepEqual(res.body.items.map((o) => o.orderNumber), ['ORD-01001', 'ORD-01003'])
+
+    await asViewer.get('/api/orders?customerEmail=nope').expect(400)
+  })
 })

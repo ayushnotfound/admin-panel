@@ -318,7 +318,7 @@ button {
   font-variant-numeric: tabular-nums;
 }
 
-/* ===== List pages (Users, Products, Orders) =====
+/* ===== List pages (Users, Products, Orders, Customers, Activity) =====
    The same layout everywhere: title + count on the left, search/filters/"Add" on the right,
    then the table and the pagination. */
 .list-toolbar {
@@ -354,6 +354,19 @@ button {
 .list-select {
   width: auto;
   text-transform: capitalize;
+}
+
+/* "From [date]" / "To [date]" filters (Orders, Activity) */
+.list-date {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 0.85rem;
+  color: var(--text-muted);
+}
+
+.list-date .input {
+  width: auto;
 }
 
 /* Error message (+ "Try again") above the table */

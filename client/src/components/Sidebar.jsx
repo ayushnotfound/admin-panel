@@ -19,6 +19,13 @@ const icons = {
       <path d="M9 8h6M9 12h6M9 16h3" />
     </svg>
   ),
+  customers: (
+    <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" strokeWidth="2">
+      <rect x="3" y="4" width="18" height="16" rx="2" />
+      <circle cx="9" cy="10.5" r="2.5" />
+      <path d="M5.5 16.5c.6-1.7 1.9-2.6 3.5-2.6s2.9.9 3.5 2.6M15 9h3M15 13h3" />
+    </svg>
+  ),
   products: (
     <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" strokeWidth="2">
       <path d="M12 2 3 7v10l9 5 9-5V7z" />
@@ -30,6 +37,13 @@ const icons = {
       <circle cx="9" cy="8" r="4" />
       <path d="M2 21c0-4 3-6 7-6s7 2 7 6" />
       <path d="M16 4a4 4 0 0 1 0 8M22 21c0-3-2-5-4-5.5" />
+    </svg>
+  ),
+  activity: (
+    <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" strokeWidth="2">
+      <path d="M3 12a9 9 0 1 0 2.6-6.4L3 8" />
+      <path d="M3 3v5h5" />
+      <path d="M12 7v5l3 2" />
     </svg>
   ),
   settings: (
@@ -52,8 +66,10 @@ const icons = {
 const navItems = [
   { label: 'Dashboard', icon: 'dashboard', path: '/dashboard', permission: 'view_reports' },
   { label: 'Orders', icon: 'orders', path: '/orders', permission: 'view_orders' },
+  { label: 'Customers', icon: 'customers', path: '/customers', permission: 'view_orders' },
   { label: 'Products', icon: 'products', path: '/products', permission: 'view_products' },
   { label: 'Users', icon: 'users', path: '/users', permission: 'view_users' },
+  { label: 'Activity', icon: 'activity', path: '/activity', permission: 'view_activity' },
   { label: 'Settings', icon: 'settings', path: '/settings', permission: 'manage_settings' },
   { label: 'My profile', icon: 'profile', path: '/profile' },
 ]

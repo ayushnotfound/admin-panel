@@ -1,0 +1,13 @@
+/* The list layout (toolbar, filters, table states) is shared — see "List pages" in index.css */
+
+/* "15 Oct 2026, 09:30" on one line, so the column doesn't jump around */
+.activity-when {
+  white-space: nowrap;
+  color: var(--text-muted);
+  font-size: 0.85rem;
+}
+
+/* "users", "products"… → "Users", "Products" */
+.activity-area {
+  text-transform: capitalize;
+}

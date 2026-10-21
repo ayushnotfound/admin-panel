@@ -1,8 +1,10 @@
 import { useEffect, useState } from 'react'
 import Modal from './Modal'
 import FormField from './FormField'
+import { useDebouncedValue } from '../hooks/useDebouncedValue'
 import { getProducts } from '../api/products'
 import { createOrder } from '../api/orders'
+import { getCustomers } from '../api/customers'
 import { formatMoney } from '../utils/money'
 import './NewOrderModal.css'
 
@@ -45,6 +47,33 @@ function NewOrderModal({ onCreated, onClose }) {
     const { name, value } = event.target
     setCustomer((prev) => ({ ...prev, [name]: value }))
   }
+
+  // --- "Returning customer?" suggestions while typing the name ---
+  // Once typing pauses, ask the server for up to 5 customers matching the name. Each answer is
+  // stored WITH the text it answers, so a slow, outdated answer never shows under newer text.
+  const typedName = useDebouncedValue(customer.name.trim())
+  const [suggestions, setSuggestions] = useState({ query: '', items: [] })
+
+  useEffect(() => {
+    if (typedName.length < 2) return // one letter would match half the customers
+    let ignore = false
+    getCustomers({ search: typedName, limit: 5 })
+      .then((data) => {
+        if (!ignore) setSuggestions({ query: typedName, items: data.items })
+      })
+      .catch(() => {}) // only a convenience — typing the details by hand still works
+    return () => {
+      ignore = true
+    }
+  }, [typedName])
+
+  // Hide them when they're for older text, and leave out the customer already filled in
+  const shownSuggestions =
+    typedName.length >= 2 && suggestions.query === typedName
+      ? suggestions.items.filter((item) => item.email !== customer.email)
+      : []
+
+  const fillCustomer = ({ name, email, phone }) => setCustomer({ name, email, phone })
 
   // Change one field of one line (lines are replaced, never edited in place — React needs new objects)
   const updateLine = (key, field, value) => {
@@ -110,9 +139,20 @@ function NewOrderModal({ onCreated, onClose }) {
               value={customer.name}
               onChange={handleCustomerChange}
               aria-invalid={Boolean(errors['customer.name'])}
+              autoComplete="off"
               required
             />
           </FormField>
+          {shownSuggestions.length > 0 && (
+            <div className="new-order-suggestions" role="group" aria-label="Returning customers">
+              <span>Returning customer?</span>
+              {shownSuggestions.map((item) => (
+                <button key={item.email} type="button" className="btn btn-small" onClick={() => fillCustomer(item)}>
+                  {item.name} <span className="new-order-suggestion-email">{item.email}</span>
+                </button>
+              ))}
+            </div>
+          )}
           <div className="form-row">
             <FormField label="Email" error={errors['customer.email']} hint="Optional">
               <input

@@ -250,6 +250,66 @@ Lists are **paginated on the server** and return `{ items, total, page, pages }`
 
 ---
 
+## Part 2: new features (Phases 11–12)
+
+> Approved 2026-10-15. Same rules as before: one phase at a time, and I stop after each one. Phases 0–10 are saved in commit `536a7a8`, so every new phase can be undone.
+
+Each phase works the same way: first `server/API.md` (the contract), then the server and its tests, then React. At the end, `CLAUDE.md`, `README.md` and the notes here are updated, and lint, build and all tests must pass.
+
+- [x] **Phase 11. Customers.** A **Customers** page lists everyone who has ordered: name, email, phone, number of orders, total spent and last order, with search, sorting and paging. Clicking a customer opens a pop-up with their orders, and clicking one of those opens the usual order pop-up. The **New order** form suggests returning customers as you type and fills in their details.
+  - **No new collection.** Orders already keep a copy of the customer, like a receipt. The Customers page is a *report* on those copies: one MongoDB aggregation that groups orders by email (`$group`). Order and stock logic stay exactly as they are, and no existing data needs converting.
+    - A customer = an email address. Orders without an email (walk-in sales, ~15% of the seed) aren't on the page; it shows how many there are.
+    - Name and phone come from the customer's **latest** order, so a corrected spelling shows up the next time they order.
+    - "Spent" leaves out cancelled orders, like the dashboard. "Orders" counts all of them.
+    - Trade-off: a customer can't be edited on their own. If you ever want that (notes, addresses), we'd add a real `Customer` collection then.
+  - **Permission:** the page shows nothing the Orders page doesn't already show to the same people, so it uses `view_orders` (all four roles) instead of a new permission.
+  - **Server:** `GET /customers?search&sort&order&page&limit` (sort by name, orders, spent or last order; newest last order first by default), answering `{ items, total, page, pages, limit }` like the other lists (via `$facet`). `GET /orders` gets an exact `customerEmail` filter for the pop-up. An index on `customer.email`.
+  - **Seed:** customers come from a fixed group of ~70 people, so many of them order more than once (today almost every order has a new name). This changes the generated numbers a little.
+  - **Tests:** grouping by email, no-email orders left out, cancelled orders not counted in "spent", search, sorting, paging, the new orders filter, and a row in the permission matrix.
+  - **Client:** `Customers.jsx` (the usual list-page pattern), `CustomerDetailsModal`, `api/customers.js`, suggestions in `NewOrderModal`, and the usual places (route, sidebar link + icon, page title).
+  - *Check: a customer with 3 orders shows 3 orders and the right total. Cancelling one lowers "spent" but not "orders". Picking a suggestion in New order fills in the customer.*
+
+  **Phase 11 notes (done 2026-10-15):**
+  - **Server:** `GET /customers` is one aggregation (`$match` → `$sort` → `$group` by email → search → `$facet` for one page + the total). The response also carries `ordersWithoutEmail`, and the page shows it, so the walk-in orders don't make the numbers look wrong. The new `listResponse()` in `utils/pagination.js` gives aggregation-built lists the same `{ items, total, page, pages, limit }` shape.
+  - **Phone:** taken from the newest order **that has one**, not simply the newest order, so one order placed without a phone doesn't hide the number.
+  - **Added to the plan:** `GET /customers?email=` (exact match). The customer pop-up uses it to refresh its totals after you cancel one of their orders from inside it.
+  - **Pop-up on a pop-up:** the order pop-up opens *beside* the customer pop-up in the code (a fragment), not inside it, so its clicks and its close event can't also reach the customer pop-up. The browser still shows it on top, and Esc closes only the top one.
+  - **Seed:** 120 customers (the plan said ~70: with 70, everyone had ~8 orders and nobody looked new). 15 regulars get ~30% of the orders. The seed now makes **555 orders from 99 customers with an email**: regulars have 13–18 orders, most people 2–6, and 102 are walk-in orders.
+  - **Tests:** 173 in total (+14): `test/customers.test.js` (grouping, newest name and phone, walk-ins, cancelled orders, search, exact email, sorting with ties, paging, the empty list, bad input, login needed), the `customerEmail` filter in `orders.test.js`, and the `GET /customers` row in the permission matrix.
+  - **Checked:** lint, build and all tests pass. I also ran the real server on a **scratch database** (yours wasn't touched): the busiest customer's totals match their order list to the cent, and a new order for them followed by cancelling it moved "spent" up and back down while "orders" stayed one higher. The scratch database is deleted. I couldn't click through in a real browser, so the screens are for you to try.
+  - **Your dev database still has the old seed**, where almost every customer has 1 order. Run `npm run seed` to get the regulars (it wipes and recreates the demo data).
+
+- [x] **Phase 12. Activity log.** An admin-only **Activity** page: a timeline of who did what and when, in plain sentences like "Max Manager changed the price of Wireless Mouse from $24.99 to $19.99" or "Ella Employee moved ORD-01234 from paid to shipped". Filter by area (users, products, orders, account), date range and a name search; paged by the server.
+
+  | Area | What gets recorded |
+  |---|---|
+  | Users | created; edited (each changed field: name, email, phone, role, active); password reset; deleted |
+  | Products | created; edited (each changed field, incl. price, stock and archived) |
+  | Orders | created; status changed (from → to) |
+  | Account | signed in; changed own password; edited own profile |
+
+  - **New collection `Activity`:** `{ area, action, actor: { id, name }, target: { type, id, label }, changes: [{ field, from, to }], createdAt }`. Names are copied, like on orders, so entries stay readable after a user is deleted.
+  - **Only what changed is stored**, never passwords, hashes or temporary passwords ("reset the password of Vic Viewer", not the new password).
+  - **Best effort:** the entry is written *after* the real change succeeded. If writing it fails, the server logs the error but the user's action still counts (without transactions the two can't be one step anyway). Failed requests (403, 409, …) write nothing.
+  - **New permission `view_activity`, admin only.** The log also shows what admins did, so managers don't get it.
+  - **Sentences are built in React** from `action` + `changes` (`utils/activity.js`). The server stores data, not English text, and money fields are shown with `formatMoney`.
+  - **Server:** `models/Activity.js` (indexes for newest-first and per area), `utils/activity.js` (`logActivity`, `changedFields`), calls in the users, products, orders and auth controllers, and `GET /activity?area&search&from&to&page&limit`. The seed creates entries from the generated order history and product/user creation, so the page isn't empty.
+  - **Tests:** each action writes exactly one correct entry, failed requests write none, no secret ever appears in an entry, and a matrix row (admin only).
+  - **Client:** `Activity.jsx`, `api/activity.js`, the sentence builder, and the four places, including the new permission in `roles.js`.
+  - *Check: as the manager, change a product's price; as the admin, see that entry on Activity. As the manager, `/activity` goes to Unauthorized.*
+
+  **Phase 12 notes (done 2026-10-15):**
+  - **Server:** `models/Activity.js` with `ACTION_AREAS`, the one list of every kind of entry and its area, so an entry can't land in the wrong area. `utils/activity.js` has `logActivity` (never throws), `changedFields` (compares a fixed list of fields, so secrets can't slip in) and `startingValues` (for "created" entries, `from: null`). The users, products, orders and auth controllers call it after each successful change, and `GET /activity` (`view_activity`, admins only) lists the entries newest first.
+  - **Different from the plan:** `target` is `{ id, label }`, without a `type`. The action already says what kind of thing it is (`product.updated`), and a field called `type` clashes with a special word in Mongoose schemas.
+  - **Not logged on purpose:** stock that moves because of an order (the order entry already explains it), and failed sign-ins (the rate limit handles those).
+  - **Shared code:** the From/To date filter moved into `dateRangeFilter()` (`utils/pagination.js`) and `dateField` (`validation/fields.js`), now used by Orders and Activity. On the client, the date inputs' style moved from `Orders.css` to `.list-date` in `index.css`, and `Orders.css` was deleted because nothing was left in it.
+  - **Client:** `Activity.jsx` (area, search, From/To, Clear and a **Refresh** button; no sorting, because a log reads newest first) and `utils/activity.js`, which turns entries into sentences such as "deactivated Tom Viewer", "archived Wireless Mouse", "moved ORD-01234 from paid to shipped" or "edited product Wireless Mouse · price: $24.99 → $19.99". An unknown kind of entry still shows its raw name instead of nothing.
+  - **Seed:** 2,193 entries rebuilt from the generated data: every order's creation and status steps, Ava Admin adding the 20 extra staff and the 27 products (products are now dated ~360 days ago, before the first orders), and each person's last sign-in. None are dated in the future.
+  - **Tests:** 191 in total (+18): `test/activity.test.js` (every kind of entry, only the changed fields, nothing on 403/409, no password/temporary password/hash anywhere in the log, the change still counts when the log write fails — faked with `mock.method` — plus listing, filters, shape, 400s and admins only) and the `GET /activity` row in the permission matrix.
+  - **Checked:** lint, build and all tests pass. On a scratch database (yours wasn't touched): the manager changed the Wireless Mouse price and got 403 on `/activity`; the admin then saw "Max Manager · product.updated · Wireless Mouse · priceCents 2499 → 1999" at the top, next to both sign-ins. Every sentence was checked with sample entries. The scratch database is deleted. I couldn't click through in a real browser.
+
+---
+
 ## Verification
 
 - **Automated (server):** `npm test -w server` uses Node's built-in test runner + supertest against the `admin_panel_test` database. It covers login, wrong password, refresh, logout killing the refresh token, `mustChangePassword` blocking, the **role × endpoint permission matrix**, the user rank rules, the last-admin rule, order stock reduce/restore and the status transitions.

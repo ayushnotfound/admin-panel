@@ -8,8 +8,10 @@ import './Layout.css'
 const pageTitles = {
   '/dashboard': 'Dashboard',
   '/orders': 'Orders',
+  '/customers': 'Customers',
   '/products': 'Products',
   '/users': 'Users',
+  '/activity': 'Activity',
   '/settings': 'Settings',
   '/profile': 'My profile',
   '/unauthorized': 'Access Denied',

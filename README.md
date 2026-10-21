@@ -6,25 +6,27 @@ A complete admin panel for a small store, built from scratch with **MongoDB, Exp
 |---|---|
 | **Frontend** | React 19, React Router 7, Vite 8 — plain JavaScript and plain CSS (light/dark theme), hand-drawn SVG charts |
 | **Backend** | Node.js, Express 5, Mongoose 9 (MongoDB), zod validation |
-| **Security** | bcrypt passwords, JWT in httpOnly cookies, refresh tokens with revocation, login rate limit, helmet (CSP, HSTS), role-based permissions checked on the server |
-| **Tests** | 159 automated API tests (Node's built-in test runner + supertest), including a role × endpoint permission matrix |
+| **Security** | bcrypt passwords, JWT in httpOnly cookies, refresh tokens with revocation, login rate limit, helmet (CSP, HSTS), role-based permissions checked on the server, an audit log of every change |
+| **Tests** | 191 automated API tests (Node's built-in test runner + supertest), including a role × endpoint permission matrix |
 
 ## Features
 
 - **Dashboard** — revenue, orders, items sold and active users for this month (compared fairly with the same days of last month), 12-month charts, latest orders, products running low.
 - **Orders** — search, filter by status and date, create orders (prices come from the server, stock is reserved safely), move them through `pending → paid → shipped → delivered`, cancel (stock goes back), full history of who did what.
+- **Customers** — everyone who has ordered, built from the orders themselves (one customer per email): number of orders, total spent, last order, and each customer's order list. The New order form suggests returning customers as you type.
 - **Products** — catalogue with search, categories, sorting, low-stock warnings; add, edit, archive.
 - **Users** — server-side search/filter/sort/paging; add staff with a one-time temporary password, edit, deactivate, reset password, delete.
+- **Activity log** (admins) — who did what and when, in plain sentences ("Max Manager edited product Wireless Mouse — price: $24.99 → $19.99"), filtered by area, person and date. Every change made through the API is recorded; passwords never are.
 - **Accounts** — first-login password change, My profile, "log out everywhere" on password change.
 - **Roles & permissions** — one table on the server is the single source of truth; the React app only asks `can('permission')`.
 
 | Permission | Admin | Manager | Employee | Viewer |
 |---|:-:|:-:|:-:|:-:|
-| View dashboard, products, orders | ✅ | ✅ | ✅ | ✅ |
+| View dashboard, products, orders, customers | ✅ | ✅ | ✅ | ✅ |
 | Create orders, move them forward | ✅ | ✅ | ✅ | |
 | Cancel orders, manage products | ✅ | ✅ | | |
 | View & manage users (managers: only employees and viewers) | ✅ | ✅ | | |
-| Delete users, settings | ✅ | | | |
+| Delete users, activity log, settings | ✅ | | | |
 
 ## Run it locally
 
@@ -61,7 +63,7 @@ Open **http://localhost:5173** and log in:
 |---|---|
 | `npm run dev` | API + React with live reload |
 | `npm run seed` | Reset the dev database to the demo data |
-| `npm test` | Run the 159 API tests (uses a separate `admin_panel_test` database) |
+| `npm test` | Run the 191 API tests (uses a separate `admin_panel_test` database) |
 | `npm run lint` | Check the code of both parts with Oxlint |
 | `npm run build` | Build React for production (into `client/dist`) |
 | `npm start` | Start the server; with `NODE_ENV=production` it also serves the built React app |
@@ -72,7 +74,7 @@ Open **http://localhost:5173** and log in:
 ```
 client/            React app (Vite)
   src/api/         the only code that talks to the server (apiFetch: cookies, auto-refresh, errors)
-  src/pages/       one file per page — Dashboard, Orders, Products, Users, Settings, Profile, Login
+  src/pages/       one file per page — Dashboard, Orders, Customers, Products, Users, Activity, Settings, Profile, Login
   src/components/  shared pieces — Modal, FormField, SortHeader, charts, pop-up forms
   src/hooks/       usePagedList (server-side lists), useDebouncedValue
 server/            Express API

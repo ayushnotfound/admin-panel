@@ -2,33 +2,30 @@ import Order, { NEXT_STATUSES, formatOrderNumber } from '../models/Order.js'
 import Product from '../models/Product.js'
 import { nextSequence } from '../models/Counter.js'
 import { hasPermission } from '../config/roles.js'
-import { paginate, containsText } from '../utils/pagination.js'
+import { paginate, containsText, dateRangeFilter } from '../utils/pagination.js'
 import { findByIdOr404 } from '../utils/findByIdOr404.js'
 import { HttpError } from '../utils/HttpError.js'
+import { logActivity, startingValues } from '../utils/activity.js'
 
 // The Orders endpoints (API.md, section 8).
-
-const DAY_MS = 24 * 60 * 60 * 1000
 
 // "Who did it", stored inside the order
 const personFrom = (user) => ({ id: user._id, name: user.name })
 
-// GET /api/orders?search=&status=&from=&to=&sort=&order=&page=&limit=
+// GET /api/orders?search=&customerEmail=&status=&from=&to=&sort=&order=&page=&limit=
 export async function listOrders(req, res) {
-  const { search, status, from, to, sort, order, page, limit } = req.valid.query
+  const { search, customerEmail, status, from, to, sort, order, page, limit } = req.valid.query
 
   const filter = {}
   if (search) {
     const text = containsText(search)
     filter.$or = [{ orderNumber: text }, { 'customer.name': text }, { 'customer.email': text }]
   }
+  // An EXACT match, not "contains": "ann@example.com" must not also bring Joann's orders
+  if (customerEmail) filter['customer.email'] = customerEmail
   if (status) filter.status = status
-  // Dates arrive as "2026-10-14". `to` includes that whole day, so we stop just before the next one.
-  if (from || to) {
-    filter.createdAt = {}
-    if (from) filter.createdAt.$gte = new Date(`${from}T00:00:00.000Z`)
-    if (to) filter.createdAt.$lt = new Date(new Date(`${to}T00:00:00.000Z`).getTime() + DAY_MS)
-  }
+  // Dates arrive as "2026-10-14" (see dateRangeFilter for how `to` includes the whole day)
+  if (from || to) filter.createdAt = dateRangeFilter(from, to)
 
   res.json(await paginate(Order, filter, { page, limit, sort, order }))
 }
@@ -90,6 +87,14 @@ export async function createOrder(req, res) {
       history: [{ status: 'pending', by, at: new Date() }],
     })
 
+    // (logActivity never throws, so it can't wrongly trigger the "put the stock back" below)
+    await logActivity(
+      req.user,
+      'order.created',
+      { id: order._id, label: order.orderNumber },
+      startingValues({ customer: order.customer.name, totalCents: order.totalCents }),
+    )
+
     res.status(201).json({ order })
   } catch (error) {
     // Something failed → put back everything this order had taken, then report the error
@@ -129,6 +134,10 @@ export async function updateOrderStatus(req, res) {
       order.items.map((item) => Product.updateOne({ _id: item.product }, { $inc: { stock: item.quantity } })),
     )
   }
+
+  await logActivity(req.user, 'order.status_changed', { id: order._id, label: order.orderNumber }, [
+    { field: 'status', from: order.status, to: status },
+  ])
 
   res.json({ order: updated })
 }

@@ -5,12 +5,13 @@ import User from '../models/User.js'
 import Product from '../models/Product.js'
 import Order, { formatOrderNumber } from '../models/Order.js'
 import Counter from '../models/Counter.js'
+import Activity from '../models/Activity.js'
 import { hashPassword, generateTemporaryPassword } from '../utils/passwords.js'
 import { starterAccounts, extraStaff, products, firstNames, lastNames } from './data.js'
 
 // Fills the DEVELOPMENT database with starter data, so you can log in and see real numbers right away.
 //   npm run seed
-// ⚠️ It first DELETES all users, products and orders — think of it as "reset to factory settings".
+// ⚠️ It first DELETES all users, products, orders and the activity log — think of it as "reset to factory settings".
 
 if (env.isProduction) {
   console.error('❌ Refusing to seed: NODE_ENV is "production". This script wipes data!')
@@ -45,7 +46,13 @@ console.log(`Seeding database "${mongoose.connection.name}"…`)
 
 // Make sure the unique indexes exist before inserting (on a brand-new database they may not yet)
 await Promise.all([User.init(), Product.init(), Order.init()])
-await Promise.all([User.deleteMany({}), Product.deleteMany({}), Order.deleteMany({}), Counter.deleteMany({})])
+await Promise.all([
+  User.deleteMany({}),
+  Product.deleteMany({}),
+  Order.deleteMany({}),
+  Counter.deleteMany({}),
+  Activity.deleteMany({}),
+])
 
 // ===== 1. Users =====
 const userDocs = await Promise.all(
@@ -78,12 +85,43 @@ for (const [index, [name, role, monthsAgo, lastLoginDaysAgo, isActive]] of extra
 const users = await User.insertMany(userDocs)
 
 // ===== 2. Products =====
+// Added to the catalogue just under a year ago, before the first orders (the activity log shows this)
 const productDocs = await Product.insertMany(
-  products.map(([name, sku, category, priceCents, stock, isActive]) => ({ name, sku, category, priceCents, stock, isActive })),
+  products.map(([name, sku, category, priceCents, stock, isActive]) => ({
+    name,
+    sku,
+    category,
+    priceCents,
+    stock,
+    isActive,
+    createdAt: daysAgo(360),
+  })),
 )
 const sellable = productDocs.filter((product) => product.isActive)
 
-// ===== 3. Orders =====
+// ===== 3. Customers =====
+// A fixed group of people who shop here. Picking from a group (instead of a brand-new name for
+// every order) means people come back, so the Customers page has regulars with many orders.
+const CUSTOMER_COUNT = 120
+const customers = []
+const usedNames = new Set()
+while (customers.length < CUSTOMER_COUNT) {
+  const first = pick(firstNames)
+  const last = pick(lastNames)
+  if (usedNames.has(`${first} ${last}`)) continue // everyone gets a different name
+  usedNames.add(`${first} ${last}`)
+  customers.push({
+    name: `${first} ${last}`,
+    // About 15% are walk-in shoppers who never give an email: they aren't on the Customers page
+    email: random() < 0.85 ? `${first}.${last}@example.com`.toLowerCase() : '',
+    phone: random() < 0.5 ? `+1 555 ${randomInt(1000, 9999)}` : '',
+  })
+}
+// The first 15 are regulars: almost a third of all orders come from them
+const regulars = customers.slice(0, 15)
+const pickCustomer = () => (random() < 0.3 ? pick(regulars) : pick(customers))
+
+// ===== 4. Orders =====
 // Who takes orders: active employees and managers
 const sellers = users.filter((user) => user.isActive && ['employee', 'manager'].includes(user.role) && !user.mustChangePassword)
 
@@ -135,16 +173,10 @@ for (let monthsBack = 11; monthsBack >= 0; monthsBack--) {
       lines.push({ product: product._id, name: product.name, sku: product.sku, priceCents: product.priceCents, quantity })
     }
 
-    const first = pick(firstNames)
-    const last = pick(lastNames)
     const steps = lifeCycle(createdAt)
 
     orderDocs.push({
-      customer: {
-        name: `${first} ${last}`,
-        email: random() < 0.85 ? `${first}.${last}@example.com`.toLowerCase() : '',
-        phone: random() < 0.5 ? `+1 555 ${randomInt(1000, 9999)}` : '',
-      },
+      customer: { ...pickCustomer() }, // a copy: each order keeps its own, like a receipt
       items: lines,
       totalCents: lines.reduce((sum, line) => sum + line.priceCents * line.quantity, 0),
       itemCount: lines.reduce((sum, line) => sum + line.quantity, 0),
@@ -162,12 +194,94 @@ orderDocs.sort((a, b) => a.createdAt - b.createdAt)
 orderDocs.forEach((order, index) => {
   order.orderNumber = formatOrderNumber(index + 1)
 })
-await Order.insertMany(orderDocs)
+const orders = await Order.insertMany(orderDocs)
 // ...and tell the counter where we stopped, so the next real order continues from there
 await Counter.create({ _id: 'order', seq: orderDocs.length })
 
+// ===== 5. Activity log =====
+// The entries the API would have written if all of the above had been done by hand
+// (same shapes as utils/activity.js writes — see API.md, section 11).
+const person = (user) => ({ id: user._id, name: user.name })
+const copyOf = (someone) => ({ id: someone.id, name: someone.name }) // a plain copy of an order's { id, name }
+const ava = users.find((user) => user.email === 'admin@demo.com')
+const starterEmails = new Set(starterAccounts.map((account) => account.email))
+const activityDocs = []
+
+// Ava added the extra staff (the starter accounts were there from the start)
+for (const user of users.filter((u) => !starterEmails.has(u.email))) {
+  activityDocs.push({
+    area: 'users',
+    action: 'user.created',
+    actor: person(ava),
+    target: { id: user._id, label: user.name },
+    changes: [
+      { field: 'role', from: null, to: user.role },
+      { field: 'email', from: null, to: user.email },
+    ],
+    createdAt: user.createdAt,
+  })
+}
+
+// ...and filled the catalogue
+for (const product of productDocs) {
+  activityDocs.push({
+    area: 'products',
+    action: 'product.created',
+    actor: person(ava),
+    target: { id: product._id, label: product.name },
+    changes: [
+      { field: 'priceCents', from: null, to: product.priceCents },
+      { field: 'stock', from: null, to: product.stock },
+    ],
+    createdAt: product.createdAt,
+  })
+}
+
+// Every order: created, then each status step from its history
+for (const order of orders) {
+  const target = { id: order._id, label: order.orderNumber }
+  activityDocs.push({
+    area: 'orders',
+    action: 'order.created',
+    actor: copyOf(order.createdBy),
+    target,
+    changes: [
+      { field: 'customer', from: null, to: order.customer.name },
+      { field: 'totalCents', from: null, to: order.totalCents },
+    ],
+    createdAt: order.createdAt,
+  })
+  order.history.slice(1).forEach((step, index) => {
+    activityDocs.push({
+      area: 'orders',
+      action: 'order.status_changed',
+      actor: copyOf(step.by),
+      target,
+      changes: [{ field: 'status', from: order.history[index].status, to: step.status }], // index = the step before
+      createdAt: step.at,
+    })
+  })
+}
+
+// Everyone's latest sign-in
+for (const user of users.filter((u) => u.lastLoginAt)) {
+  activityDocs.push({
+    area: 'account',
+    action: 'account.signed_in',
+    actor: person(user),
+    target: { id: user._id, label: user.name },
+    createdAt: user.lastLoginAt,
+  })
+}
+
+await Activity.insertMany(activityDocs)
+
 // ===== Done =====
-console.log(`✅ Created ${users.length} users, ${productDocs.length} products and ${orderDocs.length} orders.`)
+const customersWhoOrdered = new Set(orderDocs.map((order) => order.customer.email).filter(Boolean)).size
+console.log(
+  `✅ Created ${users.length} users, ${productDocs.length} products and ${orderDocs.length} orders ` +
+    `(from ${customersWhoOrdered} customers with an email, plus walk-ins), and ${activityDocs.length} activity log entries.`,
+)
 console.log('Log in with one of these starter accounts:')
 console.table(
   starterAccounts.map(({ role, email, password, mustChangePassword }) => ({

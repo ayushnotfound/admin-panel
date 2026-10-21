@@ -6,6 +6,22 @@
   letter-spacing: 0.05em;
 }
 
+/* "Returning customer? [Sarah Lee sarah.lee@…] [Sarah Cook …]" under the name field */
+.new-order-suggestions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin-top: -6px; /* belongs to the name field above */
+  font-size: 0.85rem;
+  color: var(--text-muted);
+}
+
+.new-order-suggestion-email {
+  color: var(--text-muted);
+  font-size: 0.8rem;
+}
+
 .new-order-lines {
   display: flex;
   flex-direction: column;

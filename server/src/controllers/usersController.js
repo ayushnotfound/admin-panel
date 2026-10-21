@@ -3,9 +3,17 @@ import { hashPassword, generateTemporaryPassword } from '../utils/passwords.js'
 import { paginate, containsText } from '../utils/pagination.js'
 import { findByIdOr404 } from '../utils/findByIdOr404.js'
 import { ensureCanManage, ensureCanAssignRole, ensureNotSelf, ensureAnotherActiveAdmin } from '../rules/userRules.js'
+import { logActivity, changedFields, startingValues } from '../utils/activity.js'
 
 // The Users endpoints (API.md, section 6). The routes already checked the login, the permission
 // and the input, so these functions only apply the user-management rules and do the work.
+
+// The fields PATCH /users/:id can change — and so the ones the activity log compares.
+// (Never passwordHash or tokenVersion: those must not end up in the log.)
+const EDITABLE_FIELDS = ['name', 'email', 'phone', 'role', 'isActive']
+
+// How a user is named in the activity log
+const asTarget = (user) => ({ id: user._id, label: user.name })
 
 // GET /api/users?search=&role=&status=&sort=&order=&page=&limit=
 export async function listUsers(req, res) {
@@ -34,6 +42,8 @@ export async function createUser(req, res) {
     passwordHash: await hashPassword(temporaryPassword),
     mustChangePassword: true, // they must pick their own password at first login
   })
+  // The temporary password is NOT logged — only that the account exists, with which role
+  await logActivity(req.user, 'user.created', asTarget(user), startingValues({ role: user.role, email: user.email }))
 
   // 201 = "Created". The password is never stored in plain text, so this is the only chance to see it.
   res.status(201).json({ user, temporaryPassword })
@@ -63,10 +73,15 @@ export async function updateUser(req, res) {
     await ensureAnotherActiveAdmin(target, 'The last active admin must stay an active admin')
   }
 
+  const before = target.toObject() // a plain copy of the values, taken before we change anything
   Object.assign(target, changes)
   // Deactivated → cancel their refresh tokens too, so reactivating later needs a fresh login
   if (deactivates) target.tokenVersion += 1
   await target.save()
+
+  // Log only what really changed. Saving the same values again writes no entry.
+  const changed = changedFields(before, target, EDITABLE_FIELDS)
+  if (changed.length > 0) await logActivity(req.user, 'user.updated', asTarget(target), changed)
 
   res.json({ user: target })
 }
@@ -83,6 +98,7 @@ export async function resetUserPassword(req, res) {
   target.mustChangePassword = true
   target.tokenVersion += 1 // logs them out on every device
   await target.save()
+  await logActivity(req.user, 'user.password_reset', asTarget(target)) // that it happened — never the password
 
   res.json({ temporaryPassword })
 }
@@ -98,5 +114,7 @@ export async function deleteUser(req, res) {
   }
 
   await target.deleteOne()
+  // The account is gone, but its name was copied into the entry — the log still reads correctly
+  await logActivity(req.user, 'user.deleted', asTarget(target))
   res.status(204).end() // 204 = "done, nothing to send back"
 }

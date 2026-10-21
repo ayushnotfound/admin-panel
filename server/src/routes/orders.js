@@ -5,13 +5,12 @@ import { requireAuth } from '../middleware/requireAuth.js'
 import { requirePermission } from '../middleware/requirePermission.js'
 import { validate } from '../middleware/validate.js'
 import { ORDER_STATUSES } from '../models/Order.js'
-import { emailField, phoneField, objectIdField } from '../validation/fields.js'
+import { emailField, phoneField, objectIdField, dateField } from '../validation/fields.js'
 import { paginationFields } from '../utils/pagination.js'
-
-const dateField = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Use the format YYYY-MM-DD')
 
 const listOrdersSchema = z.object({
   search: z.string().trim().max(100).optional(),
+  customerEmail: emailField.optional(), // one customer's orders (lower-cased, like the stored emails)
   status: z.enum(ORDER_STATUSES).optional(),
   from: dateField.optional(),
   to: dateField.optional(),

@@ -72,8 +72,14 @@ const endpoints = [
   { method: 'patch', path: (t) => `/api/orders/${t.order.id}/status`, body: () => ({ status: 'paid' }), allowed: SELLERS, label: '(paid)' },
   { method: 'patch', path: (t) => `/api/orders/${t.order.id}/status`, body: () => ({ status: 'cancelled' }), allowed: STAFF, label: '(cancel)' },
 
+  // Customers (built from orders, so the same permission as viewing orders)
+  { method: 'get', path: () => '/api/customers', allowed: ALL },
+
   // Dashboard
   { method: 'get', path: () => '/api/dashboard', allowed: ALL },
+
+  // Activity log
+  { method: 'get', path: () => '/api/activity', allowed: ['admin'] },
 ]
 
 // The path with ":id" placeholders, for the test names

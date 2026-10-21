@@ -75,13 +75,14 @@ There are 4 roles, ranked from lowest to highest: **viewer (1) < employee (2) < 
 | `view_reports` | Dashboard | ✅ | ✅ | ✅ | ✅ |
 | `view_products` | Products list | ✅ | ✅ | ✅ | ✅ |
 | `manage_products` | Add / edit / archive products | ✅ | ✅ | | |
-| `view_orders` | Orders list | ✅ | ✅ | ✅ | ✅ |
+| `view_orders` | Orders and Customers lists | ✅ | ✅ | ✅ | ✅ |
 | `create_orders` | New order | ✅ | ✅ | ✅ | |
 | `update_orders` | Move an order forward (pending → paid → shipped → delivered) | ✅ | ✅ | ✅ | |
 | `cancel_orders` | Cancel an order (puts the stock back) | ✅ | ✅ | | |
 | `view_users` | Users list | ✅ | ✅ | | |
 | `manage_users` | Add / edit / deactivate users, reset passwords | ✅ | ✅ | | |
 | `delete_users` | Delete a user permanently | ✅ | | | |
+| `view_activity` | Activity log (who did what, and when) | ✅ | | | |
 | `manage_settings` | Settings page | ✅ | | | |
 
 **Rules for managing users** (checked on the server):
@@ -324,7 +325,7 @@ Permission: `manage_products`. Takes any of the fields above plus `isActive` (ar
 ### `GET /orders`
 Permission: `view_orders`.
 
-Query: `search` (order number, customer name or email), `status`, `from` / `to` (`YYYY-MM-DD` in UTC, by creation date; `to` includes the whole day), `sort` (`createdAt` | `totalCents` | `orderNumber`, default `createdAt`), `order` (default `desc`, newest first), `page`, `limit`.
+Query: `search` (order number, customer name or email), `customerEmail` (exact match, ignoring capitals: one customer's orders, used by the Customers page), `status`, `from` / `to` (`YYYY-MM-DD` in UTC, by creation date; `to` includes the whole day), `sort` (`createdAt` | `totalCents` | `orderNumber`, default `createdAt`), `order` (default `desc`, newest first), `page`, `limit`.
 
 `200` → list of orders.
 
@@ -382,3 +383,88 @@ Permission: `view_reports`. Cancelled orders are left out of every number. Month
 - `users` is the number of active accounts. Its `change` is the % growth since the 1st of this month.
 - `monthly` always has **12 entries**, from oldest to newest, ending with the current month. Months with no orders appear with zeros.
 - `lowStock` lists at most 5 active products with `stock <= lowStockLimit`, lowest first. `recentOrders` is the 5 newest orders (all statuses).
+
+---
+
+## 10. Customers
+
+There is **no customers collection**. Every order keeps its own copy of the customer, like a receipt, and this endpoint builds the customer list from those copies: all orders with the same email address belong to one customer.
+
+```json
+{
+  "email": "sarah.lee@example.com",
+  "name": "Sarah Lee",
+  "phone": "+1 555 4821",
+  "orderCount": 7,
+  "spentCents": 41286,
+  "firstOrderAt": "2025-11-03T10:12:00.000Z",
+  "lastOrderAt": "2026-10-09T15:40:00.000Z"
+}
+```
+
+- The **email is the customer's identity** (there is no `id`). Orders without an email (walk-in sales) belong to nobody and aren't listed.
+- `name` comes from the customer's **newest** order, and `phone` from their newest order **that has one**, so a corrected spelling or a new number shows up after their next order.
+- `orderCount` counts every order, cancelled ones too. `spentCents` leaves cancelled orders out, like the dashboard.
+
+### `GET /customers`
+Permission: `view_orders`. The page shows nothing the Orders list doesn't already show to the same people, so it has no permission of its own.
+
+Query: `search` (name or email, contains), `email` (exact match, ignoring capitals: at most one customer), `sort` (`name` | `orderCount` | `spentCents` | `lastOrderAt`, default `lastOrderAt`), `order` (default `desc`), `page`, `limit`.
+
+`200` → a list of customers, plus `ordersWithoutEmail`: how many orders (in the whole shop, not just this search) have no email and so aren't counted for any customer.
+
+```json
+{ "items": [ { "email": "...", "...": "..." } ], "total": 102, "page": 1, "pages": 6, "limit": 20, "ordersWithoutEmail": 81 }
+```
+
+To list one customer's orders, use `GET /orders?customerEmail=...`.
+
+---
+
+## 11. Activity log
+
+Every change made through the API leaves an **entry**: who did what, to what, and when. It works like the visitor book at a front desk: the server writes in it, and nobody can edit or remove a line.
+
+```json
+{
+  "id": "...",
+  "area": "products",
+  "action": "product.updated",
+  "actor": { "id": "...", "name": "Max Manager" },
+  "target": { "id": "...", "label": "Wireless Mouse" },
+  "changes": [
+    { "field": "priceCents", "from": 2499, "to": 1999 },
+    { "field": "stock", "from": 140, "to": 120 }
+  ],
+  "createdAt": "2026-10-15T09:30:00.000Z"
+}
+```
+
+- `actor` and `target.label` are **copies** of the names at that moment, like on orders, so entries still read correctly after a user is deleted or a product renamed. `target.label` is the user's name, the product's name or the order number.
+- `changes` holds **only the fields that really changed**. An edit that changes nothing writes no entry. For *created* events it holds the main starting values, with `from: null`.
+- **Passwords never appear**, not even temporary ones, and neither do hashes. The entry only says that a password was reset or changed.
+- Only **successful** requests write an entry. A request that fails (400, 403, 409, …) writes nothing.
+- The entry is written **after** the change itself. If writing it fails, the change still counts; the server logs the problem.
+
+| `area` | `action` | `target` | `changes` |
+|---|---|---|---|
+| `users` | `user.created` | the new user | `role`, `email` (from `null`) |
+| `users` | `user.updated` | the user | any of `name`, `email`, `phone`, `role`, `isActive` |
+| `users` | `user.password_reset` | the user | none |
+| `users` | `user.deleted` | the user (copied before deleting) | none |
+| `products` | `product.created` | the product | `priceCents`, `stock` (from `null`) |
+| `products` | `product.updated` | the product | any of `name`, `sku`, `category`, `priceCents`, `stock`, `isActive` |
+| `orders` | `order.created` | the order (`label` = order number) | `customer` (the name), `totalCents` (from `null`) |
+| `orders` | `order.status_changed` | the order | `status` |
+| `account` | `account.signed_in` | yourself | none |
+| `account` | `account.password_changed` | yourself | none |
+| `account` | `account.profile_updated` | yourself | `name` and/or `phone` |
+
+Stock that changes **because of an order** (taken when it's created, put back when it's cancelled) isn't logged as a product edit: the order entry already explains it.
+
+### `GET /activity`
+Permission: `view_activity` (admins only: the log also shows what every admin did).
+
+Query: `area` (`users` | `products` | `orders` | `account`), `search` (the person's name or the target's label, contains), `from` / `to` (`YYYY-MM-DD` in UTC; `to` includes the whole day), `page`, `limit`. Always newest first.
+
+`200` → a list of entries.

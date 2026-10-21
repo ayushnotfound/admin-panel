@@ -4,7 +4,7 @@ import { apiFetch, toQueryString } from './client'
 // Each order includes `nextStatuses`: the statuses it may move to now (the server decides).
 
 // One page of orders → { items, total, page, pages, limit }
-// params: { search, status, from: 'YYYY-MM-DD', to: 'YYYY-MM-DD', sort, order, page, limit }
+// params: { search, customerEmail (exact), status, from: 'YYYY-MM-DD', to: 'YYYY-MM-DD', sort, order, page, limit }
 export function getOrders(params) {
   return apiFetch(`/orders${toQueryString(params)}`)
 }

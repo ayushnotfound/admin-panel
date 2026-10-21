@@ -5,8 +5,10 @@ import Login from './pages/Login'
 import ChangePassword from './pages/ChangePassword'
 import Dashboard from './pages/Dashboard'
 import Orders from './pages/Orders'
+import Customers from './pages/Customers'
 import Products from './pages/Products'
 import Users from './pages/Users'
+import Activity from './pages/Activity'
 import Settings from './pages/Settings'
 import Profile from './pages/Profile'
 import Unauthorized from './pages/Unauthorized'
@@ -33,14 +35,19 @@ function App() {
           <Route element={<ProtectedRoute permission="view_reports" />}>
             <Route path="/dashboard" element={<Dashboard />} />
           </Route>
+          {/* Customers are built from orders, so whoever sees orders sees customers too */}
           <Route element={<ProtectedRoute permission="view_orders" />}>
             <Route path="/orders" element={<Orders />} />
+            <Route path="/customers" element={<Customers />} />
           </Route>
           <Route element={<ProtectedRoute permission="view_products" />}>
             <Route path="/products" element={<Products />} />
           </Route>
           <Route element={<ProtectedRoute permission="view_users" />}>
             <Route path="/users" element={<Users />} />
+          </Route>
+          <Route element={<ProtectedRoute permission="view_activity" />}>
+            <Route path="/activity" element={<Activity />} />
           </Route>
           <Route element={<ProtectedRoute permission="manage_settings" />}>
             <Route path="/settings" element={<Settings />} />

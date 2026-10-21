@@ -11,7 +11,7 @@ import { usePagedList } from '../hooks/usePagedList'
 import { getOrders } from '../api/orders'
 import { formatMoney } from '../utils/money'
 import { nextSort } from '../utils/sorting'
-import './Orders.css'
+// (no Orders.css: this page only uses the shared "List pages" styles in index.css)
 
 const PAGE_SIZE = 10
 
@@ -116,11 +116,11 @@ function Orders() {
               </option>
             ))}
           </select>
-          <label className="orders-date">
+          <label className="list-date">
             <span>From</span>
             <input className="input" type="date" value={from} max={to || undefined} onChange={changeFilter(setFrom)} />
           </label>
-          <label className="orders-date">
+          <label className="list-date">
             <span>To</span>
             <input className="input" type="date" value={to} min={from || undefined} onChange={changeFilter(setTo)} />
           </label>
