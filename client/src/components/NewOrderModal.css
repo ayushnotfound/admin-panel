@@ -42,21 +42,12 @@
   font-size: 0.9rem;
 }
 
-/* "+ Add another product" on the left, the total on the right */
+/* "+ Add another product" (the totals moved below it, into .new-order-totals) */
 .new-order-footer {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 12px;
-}
-
-.new-order-total {
-  font-size: 1rem;
-}
-
-.new-order-total strong {
-  font-size: 1.15rem;
-  margin-left: 8px;
 }
 
 /* On phones: product on its own line, the rest below it */
@@ -68,4 +59,65 @@
   .new-order-line select {
     grid-column: 1 / -1;
   }
+}
+
+/* The shipping address block, only shown once "Deliver this order" is ticked */
+.new-order-address {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--bg);
+}
+
+/* The discount code box: input + Apply button side by side */
+.new-order-code {
+  padding-top: 12px;
+  border-top: 1px solid var(--border);
+}
+
+.new-order-code-row {
+  display: flex;
+  gap: 8px;
+}
+
+.new-order-code-row .input {
+  flex: 1;
+}
+
+/* Subtotal / discount / tax / total, under the lines */
+.new-order-totals {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding-top: 12px;
+  border-top: 1px solid var(--border);
+}
+
+.new-order-totals div {
+  display: flex;
+  justify-content: space-between;
+  gap: 16px;
+  font-size: 0.9rem;
+  color: var(--text-muted);
+}
+
+.new-order-totals dd {
+  font-variant-numeric: tabular-nums;
+}
+
+.new-order-discount {
+  color: var(--danger);
+}
+
+/* The last line is the one that matters */
+.new-order-grand {
+  margin-top: 4px;
+  padding-top: 8px;
+  border-top: 1px solid var(--border);
+  font-size: 1.05rem;
+  font-weight: 600;
+  color: var(--text);
 }

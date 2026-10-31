@@ -7,9 +7,11 @@ import './Layout.css'
 // The title shown in the top bar for each URL
 const pageTitles = {
   '/dashboard': 'Dashboard',
+  '/reports': 'Reports',
   '/orders': 'Orders',
   '/customers': 'Customers',
   '/products': 'Products',
+  '/discounts': 'Discounts',
   '/users': 'Users',
   '/activity': 'Activity',
   '/settings': 'Settings',

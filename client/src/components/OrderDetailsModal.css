@@ -51,3 +51,47 @@
 .order-actions {
   flex-wrap: wrap;
 }
+
+/* Customer / Shipping / Payment side by side (one column on a narrow screen) */
+.order-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 20px;
+}
+
+@media (max-width: 600px) {
+  .order-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+/* The colleague's note: keep the line breaks it was typed with */
+.order-note {
+  white-space: pre-line;
+  font-size: 0.9rem;
+  padding: 10px 12px;
+  border-radius: var(--radius);
+  background: var(--bg);
+}
+
+/* Money that went back to the customer */
+.order-refund {
+  color: var(--danger);
+}
+
+/* The list of returns on an order */
+.order-returns {
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.order-returns li {
+  padding: 10px 12px;
+  border-radius: var(--radius);
+  background: var(--bg);
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}

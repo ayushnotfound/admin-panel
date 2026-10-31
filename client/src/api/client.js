@@ -112,6 +112,61 @@ export function toQueryString(params) {
 // A 401 from these can't be fixed by renewing the login (e.g. a wrong password at login)
 const NO_REFRESH_PATHS = ['/auth/login', '/auth/refresh', '/auth/logout']
 
+// ----- Downloading a file (the CSV exports) -----
+// A CSV isn't JSON, so it can't go through request() above. And we can't simply point a link at
+// the URL either: that would be fine (the cookies travel with it), but an error would replace
+// the page with raw JSON instead of showing a message.
+//
+// So we fetch it ourselves, hold the answer as a "blob" (a file in memory), and click an
+// invisible link pointing at it. The browser then saves it with the name the server suggested.
+const DOWNLOAD_TIMEOUT_MS = 30_000
+
+async function downloadOnce(path) {
+  const response = await fetch(`${BASE_URL}${path}`, {
+    credentials: 'same-origin',
+    signal: AbortSignal.timeout(DOWNLOAD_TIMEOUT_MS),
+  })
+
+  if (!response.ok) {
+    // Errors still arrive as our usual JSON { message, ... }
+    const data = await response.json().catch(() => null)
+    const error = new Error(data?.message || `Download failed (${response.status})`)
+    error.status = response.status
+    throw error
+  }
+
+  // The server sends: Content-Disposition: attachment; filename="orders-2026-10-31.csv"
+  const suggested = response.headers.get('Content-Disposition')?.match(/filename="(.+?)"/)?.[1]
+  return { blob: await response.blob(), filename: suggested || 'export.csv' }
+}
+
+// Usage: await apiDownload('/reports/orders.csv?from=2026-10-01')
+export async function apiDownload(path) {
+  let file
+  try {
+    file = await downloadOnce(path)
+  } catch (error) {
+    // Same as apiFetch: an expired login is renewed once, then we try again
+    if (error.status !== 401) throw error
+    if (!(await refreshSession())) {
+      onSessionExpired?.()
+      throw error
+    }
+    file = await downloadOnce(path)
+  }
+
+  // A temporary address for the file we're holding in memory ("blob:http://…")
+  const url = URL.createObjectURL(file.blob)
+  const link = document.createElement('a')
+  link.href = url
+  link.download = file.filename // `download` is what turns a click into "save as"
+  document.body.append(link)
+  link.click()
+  link.remove()
+  // Hand the memory back — without this, the file would be kept until the tab is closed
+  URL.revokeObjectURL(url)
+}
+
 // ----- The request helper every component uses -----
 // Usage: const data = await apiFetch('/users/1', { method: 'PATCH', body: { name: 'Ana' } })
 //  - `body` is a plain object; we turn it into JSON for you

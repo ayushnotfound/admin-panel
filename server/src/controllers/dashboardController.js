@@ -1,12 +1,15 @@
+
 import Order from '../models/Order.js'
-import Product from '../models/Product.js'
+import Product, { runningLowFilter } from '../models/Product.js'
 import User from '../models/User.js'
 
 // GET /api/dashboard (API.md, section 9) — every number on the Dashboard, calculated from
 // the real orders in MongoDB. Cancelled orders never count. Months are calendar months in UTC.
-
-// Products with this many or fewer in stock show up in "Running low"
-const LOW_STOCK_LIMIT = 5
+//
+// Revenue and items sold are NET: money paid back and items that came back are subtracted
+// (Phase 15). A refund counts against the month of the ORDER, not the month it was paid back,
+// so each month keeps showing what the shop really earned from the orders it took.
+// ($ifNull: orders saved before returns existed have no refundedCents field at all.)
 
 // First moment of a month in UTC. offset -1 = last month, -11 = eleven months ago.
 const monthStart = (date, offset = 0) => new Date(Date.UTC(date.getUTCFullYear(), date.getUTCMonth() + offset, 1))
@@ -42,8 +45,8 @@ export async function getDashboard(req, res) {
             $group: {
               _id: { $dateToString: { format: '%Y-%m', date: '$createdAt' } },
               orders: { $sum: 1 },
-              revenueCents: { $sum: '$totalCents' },
-              itemsSold: { $sum: '$itemCount' },
+              revenueCents: { $sum: { $subtract: ['$totalCents', { $ifNull: ['$refundedCents', 0] }] } },
+              itemsSold: { $sum: { $subtract: ['$itemCount', { $ifNull: ['$returnedCount', 0] }] } },
             },
           },
         ],
@@ -54,8 +57,8 @@ export async function getDashboard(req, res) {
             $group: {
               _id: null,
               orders: { $sum: 1 },
-              revenueCents: { $sum: '$totalCents' },
-              itemsSold: { $sum: '$itemCount' },
+              revenueCents: { $sum: { $subtract: ['$totalCents', { $ifNull: ['$refundedCents', 0] }] } },
+              itemsSold: { $sum: { $subtract: ['$itemCount', { $ifNull: ['$returnedCount', 0] }] } },
             },
           },
         ],
@@ -85,7 +88,8 @@ export async function getDashboard(req, res) {
   const [activeUsers, activeUsersAtMonthStart, lowStock, recentOrders] = await Promise.all([
     User.countDocuments({ isActive: true }),
     User.countDocuments({ isActive: true, createdAt: { $lt: thisMonth } }),
-    Product.find({ isActive: true, stock: { $lte: LOW_STOCK_LIMIT } }).sort({ stock: 1, name: 1 }).limit(5),
+    // "Running low" = at or below each product's OWN reorder level (models/Product.js)
+    Product.find({ isActive: true, ...runningLowFilter }).sort({ stock: 1, name: 1 }).limit(5),
     Order.find().sort({ createdAt: -1 }).limit(5),
   ])
 
@@ -98,7 +102,6 @@ export async function getDashboard(req, res) {
     },
     monthly,
     lowStock,
-    lowStockLimit: LOW_STOCK_LIMIT,
     recentOrders,
   })
 }

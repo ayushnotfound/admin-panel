@@ -1,0 +1,73 @@
+/* "In stock" + "Reorder level" boxes on the left, badge + "Adjust stock" on the right */
+.stock-summary {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.stock-summary-end {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+/* The same small boxes as the customer pop-up's totals */
+.stock-stats {
+  display: flex;
+  gap: 10px;
+}
+
+.stock-stats div {
+  min-width: 110px;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+}
+
+.stock-stats dt {
+  font-size: 0.75rem;
+  color: var(--text-muted);
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+}
+
+.stock-stats dd {
+  margin: 4px 0 0;
+  font-size: 1.05rem;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.stock-heading {
+  font-size: 0.8rem;
+  font-weight: 600;
+  color: var(--text-muted);
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  margin-bottom: 6px;
+}
+
+/* A slightly tighter table inside the pop-up */
+.stock-history th,
+.stock-history td {
+  padding: 8px 10px;
+}
+
+/* Notes can be long: let them wrap instead of stretching the table */
+.stock-note {
+  white-space: normal;
+  max-width: 260px;
+}
+
+/* In = green, out = red (a count that found no difference stays plain) */
+.stock-history .stock-in {
+  color: var(--success);
+  font-weight: 600;
+}
+
+.stock-history .stock-out {
+  color: var(--danger);
+  font-weight: 600;
+}

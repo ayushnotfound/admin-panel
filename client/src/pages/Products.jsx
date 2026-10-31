@@ -2,19 +2,19 @@ import { useEffect, useState } from 'react'
 import Pagination from '../components/Pagination'
 import SortHeader from '../components/SortHeader'
 import ListPlaceholder from '../components/ListPlaceholder'
+import ExportButton from '../components/ExportButton'
 import ProductFormModal from '../components/ProductFormModal'
+import StockModal from '../components/StockModal'
 import { useAuth } from '../context/AuthContext'
 import { useDebouncedValue } from '../hooks/useDebouncedValue'
 import { usePagedList } from '../hooks/usePagedList'
 import { getProducts, getProductCategories } from '../api/products'
 import { formatMoney } from '../utils/money'
 import { nextSort } from '../utils/sorting'
+import { isRunningLow } from '../utils/stock'
 import './Products.css'
 
 const PAGE_SIZE = 10
-
-// At or below this, the stock shows a "Low" warning (same limit as the Dashboard's "Running low")
-const LOW_STOCK = 5
 
 const columns = [
   { key: 'name', label: 'Product', sortable: true },
@@ -23,7 +23,8 @@ const columns = [
   { key: 'stock', label: 'In stock', sortable: true, numeric: true },
 ]
 
-// Products page — everyone can see it; only people with 'manage_products' can add or edit
+// Products page — everyone can see it and each product's stock history;
+// only people with 'manage_products' can add or edit (stock changes have their own permission)
 function Products() {
   const { can } = useAuth()
   const canManage = can('manage_products')
@@ -33,6 +34,7 @@ function Products() {
   const debouncedSearch = useDebouncedValue(search.trim())
   const [category, setCategory] = useState('')
   const [archived, setArchived] = useState('false') // 'false' = active, 'true' = archived, 'all'
+  const [stock, setStock] = useState('') // '' = any, 'low' = running low, 'out' = out of stock
   const [sort, setSort] = useState({ key: 'name', order: 'asc' })
   const [page, setPage] = useState(1)
 
@@ -40,6 +42,7 @@ function Products() {
     search: debouncedSearch,
     category,
     archived,
+    stock,
     sort: sort.key,
     order: sort.order,
     page,
@@ -62,6 +65,7 @@ function Products() {
   }, [categoriesVersion])
 
   const [modal, setModal] = useState(null) // null = closed, { product: null } = add, { product } = edit
+  const [stockProduct, setStockProduct] = useState(null) // whose Stock pop-up is open
 
   const changeFilter = (setter) => (event) => {
     setter(event.target.value)
@@ -116,6 +120,12 @@ function Products() {
             <option value="true">Archived</option>
             <option value="all">All</option>
           </select>
+          <select className="input list-select" value={stock} onChange={changeFilter(setStock)} aria-label="Filter by stock">
+            <option value="">Any stock</option>
+            <option value="low">Running low</option>
+            <option value="out">Out of stock</option>
+          </select>
+          <ExportButton download={downloadProductsCsv} params={{ search, category, archived }} />
           {canManage && (
             <button className="btn btn-primary" onClick={() => setModal({ product: null })}>
               + Add product
@@ -140,7 +150,7 @@ function Products() {
               {columns.map((col) => (
                 <SortHeader key={col.key} column={col} sort={sort} onSort={handleSort} />
               ))}
-              {canManage && <th>Actions</th>}
+              <th>Actions</th>
             </tr>
           </thead>
 
@@ -154,23 +164,29 @@ function Products() {
                 </td>
                 <td>{product.category}</td>
                 <td className="num">{formatMoney(product.priceCents)}</td>
-                <td className="num">
+                {/* "Low" = at or below this product's own reorder level */}
+                <td className="num" title={`Reorder level: ${product.reorderLevel}`}>
                   {product.stock === 0 ? (
                     <span className="badge badge-down">Out of stock</span>
                   ) : (
                     <>
-                      {product.stock <= LOW_STOCK && <span className="badge badge-warning products-low">Low</span>}
+                      {isRunningLow(product) && <span className="badge badge-warning products-low">Low</span>}
                       {product.stock}
                     </>
                   )}
                 </td>
-                {canManage && (
-                  <td>
-                    <button className="btn btn-small" onClick={() => setModal({ product })}>
-                      Edit
+                <td>
+                  <div className="row-actions">
+                    <button className="btn btn-small" onClick={() => setStockProduct(product)}>
+                      Stock
                     </button>
-                  </td>
-                )}
+                    {canManage && (
+                      <button className="btn btn-small" onClick={() => setModal({ product })}>
+                        Edit
+                      </button>
+                    )}
+                  </div>
+                </td>
               </tr>
             ))}
 
@@ -201,6 +217,10 @@ function Products() {
           onSaved={handleSaved}
           onClose={() => setModal(null)}
         />
+      )}
+
+      {stockProduct && (
+        <StockModal key={stockProduct.id} product={stockProduct} onChanged={reload} onClose={() => setStockProduct(null)} />
       )}
     </div>
   )

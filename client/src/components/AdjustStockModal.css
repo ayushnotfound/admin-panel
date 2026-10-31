@@ -1,0 +1,58 @@
+/* The four reasons: a group of radio buttons, each one a small clickable box */
+.adjust-reasons {
+  border: none;
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 8px;
+}
+
+/* <legend> is the group's title — styled like the labels of the other fields */
+.adjust-reasons legend {
+  font-size: 0.9rem;
+  font-weight: 500;
+  margin-bottom: 6px;
+}
+
+.adjust-reason {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 10px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  font-size: 0.9rem;
+  cursor: pointer;
+}
+
+.adjust-reason input {
+  margin-top: 3px;
+  accent-color: var(--primary);
+}
+
+/* The chosen reason stands out */
+.adjust-reason-active {
+  border-color: var(--primary);
+  background: var(--primary-soft);
+}
+
+/* "In stock: 42 → 54 (+12)" */
+.adjust-preview {
+  padding: 10px 12px;
+  border-radius: 8px;
+  background: var(--bg);
+  font-size: 0.9rem;
+  font-variant-numeric: tabular-nums;
+}
+
+/* ...in orange when it would go below zero */
+.adjust-preview-warning {
+  color: var(--warning);
+  background: var(--warning-soft);
+}
+
+/* One reason per row on phones */
+@media (max-width: 480px) {
+  .adjust-reasons {
+    grid-template-columns: 1fr;
+  }
+}

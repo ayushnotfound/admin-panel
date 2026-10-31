@@ -2,10 +2,12 @@ import { useState } from 'react'
 import Pagination from '../components/Pagination'
 import SortHeader from '../components/SortHeader'
 import ListPlaceholder from '../components/ListPlaceholder'
+import ExportButton from '../components/ExportButton'
 import CustomerDetailsModal from '../components/CustomerDetailsModal'
 import { useDebouncedValue } from '../hooks/useDebouncedValue'
 import { usePagedList } from '../hooks/usePagedList'
 import { getCustomers } from '../api/customers'
+import { downloadCustomersCsv } from '../api/reports'
 import { formatMoney } from '../utils/money'
 import { nextSort } from '../utils/sorting'
 
@@ -78,6 +80,8 @@ function Customers() {
             onChange={handleSearch}
             aria-label="Search customers"
           />
+          {/* The file holds every customer, not just the ones matching the search */}
+          <ExportButton download={downloadCustomersCsv} params={{}} label="Export all" />
         </div>
       </div>
 

@@ -15,13 +15,19 @@ export const ACTION_AREAS = {
   'user.deleted': 'users',
   'product.created': 'products',
   'product.updated': 'products',
+  'product.stock_adjusted': 'products',
   'order.created': 'orders',
   'order.status_changed': 'orders',
+  'order.updated': 'orders',
+  'order.returned': 'orders',
   'account.signed_in': 'account',
   'account.password_changed': 'account',
   'account.profile_updated': 'account',
+  'settings.updated': 'settings',
+  'discount.created': 'discounts',
+  'discount.updated': 'discounts',
 }
-export const AREAS = [...new Set(Object.values(ACTION_AREAS))] // ['users', 'products', 'orders', 'account']
+export const AREAS = [...new Set(Object.values(ACTION_AREAS))] // ['users', 'products', 'orders', 'account', 'settings', 'discounts']
 
 const activitySchema = new mongoose.Schema(
   {

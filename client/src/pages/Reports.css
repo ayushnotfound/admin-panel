@@ -1,0 +1,75 @@
+/* The Reports page (Reports.jsx). The cards, tables and date inputs come from index.css;
+   this file only arranges them. */
+
+.reports {
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+}
+
+/* Dates and quick buttons at the top (the same shape as a list page's toolbar) */
+.reports-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 16px;
+}
+
+/* The four big numbers */
+.reports-stats {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: 20px;
+}
+
+/* Sold / Refunded / Kept, in a row */
+.reports-money {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
+  gap: 16px;
+}
+
+.reports-money div {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.reports-money strong {
+  font-size: 1.3rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.reports-money-label {
+  font-size: 0.8rem;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: var(--text-muted);
+}
+
+/* Money that went back to customers */
+.reports-refund {
+  color: var(--danger);
+}
+
+/* Two cards side by side on a wide screen, stacked on a narrow one */
+.reports-columns {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(340px, 1fr));
+  gap: 20px;
+  align-items: start;
+}
+
+.reports-heading {
+  font-size: 1rem;
+  margin-bottom: 12px;
+}
+
+/* The download buttons */
+.reports-exports {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-top: 12px;
+}

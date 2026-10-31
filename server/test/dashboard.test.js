@@ -18,7 +18,7 @@ const monthStart = (offset = 0) => {
 }
 
 let orderCount = 0
-function makeOrder({ createdAt, totalCents, itemCount = 1, status = 'delivered' }) {
+function makeOrder({ createdAt, totalCents, itemCount = 1, status = 'delivered', refundedCents = 0, returnedCount = 0 }) {
   orderCount += 1
   return {
     orderNumber: `ORD-${90000 + orderCount}`,
@@ -27,6 +27,8 @@ function makeOrder({ createdAt, totalCents, itemCount = 1, status = 'delivered' 
     totalCents,
     itemCount,
     status,
+    refundedCents,
+    returnedCount,
     createdBy: { id: '6710c0ffee0000000000a001', name: 'Tester' },
     createdAt,
   }
@@ -84,6 +86,22 @@ describe('GET /api/dashboard', () => {
     assert.equal(revenueCents.change, 50) // 3000 vs 2000 — the 50000 order is outside the window
   })
 
+  it('subtracts refunds: revenue and items sold are what the shop really kept', async () => {
+    const asViewer = await loginAs(await createUser({ role: 'viewer' }))
+    await Order.create([
+      makeOrder({ createdAt: monthStart(), totalCents: 5000, itemCount: 4 }),
+      // Half of this one came back, so only half of it counts
+      makeOrder({ createdAt: monthStart(), totalCents: 2000, itemCount: 2, refundedCents: 1000, returnedCount: 1 }),
+    ])
+
+    const res = await asViewer.get('/api/dashboard').expect(200)
+    assert.equal(res.body.stats.revenueCents.value, 5000 + 2000 - 1000)
+    assert.equal(res.body.stats.itemsSold.value, 4 + 2 - 1)
+    // ...and the same in the monthly chart
+    assert.equal(res.body.monthly.at(-1).revenueCents, 6000)
+    assert.equal(res.body.monthly.at(-1).itemsSold, 5)
+  })
+
   it('gives null (not Infinity) when last month had nothing to compare with', async () => {
     const asViewer = await loginAs(await createUser({ role: 'viewer' }))
     await Order.create(makeOrder({ createdAt: monthStart(), totalCents: 100 }))
@@ -91,15 +109,19 @@ describe('GET /api/dashboard', () => {
     assert.equal(res.body.stats.orders.change, null)
   })
 
-  it('lists products that are running low, and the newest orders', async () => {
+  it('lists products running low (each by its OWN reorder level), lowest first, and the newest orders', async () => {
     const asViewer = await loginAs(await createUser({ role: 'viewer' }))
-    await createProduct({ name: 'Almost gone', stock: 1 })
+    await createProduct({ name: 'Almost gone', stock: 1 }) // default reorder level: 5
+    await createProduct({ name: 'Cables', stock: 12, reorderLevel: 20 }) // 12 is plenty for most, not for cables
+    await createProduct({ name: 'Laptops', stock: 3, reorderLevel: 2 }) // 3 laptops are fine
     await createProduct({ name: 'Plenty', stock: 100 })
     await createProduct({ name: 'Archived', stock: 0, isActive: false })
     await Order.create(makeOrder({ createdAt: new Date(), totalCents: 100 }))
 
     const res = await asViewer.get('/api/dashboard').expect(200)
-    assert.deepEqual(res.body.lowStock.map((p) => p.name), ['Almost gone'])
+    assert.deepEqual(res.body.lowStock.map((p) => p.name), ['Almost gone', 'Cables'])
+    assert.equal(res.body.lowStock[1].reorderLevel, 20)
+    assert.equal(res.body.lowStockLimit, undefined) // gone: there's no single limit any more
     assert.equal(res.body.recentOrders.length, 1)
   })
 

@@ -458,3 +458,8 @@ a:focus-visible {
   outline: 2px solid var(--primary);
   outline-offset: 2px;
 }
+
+/* A second badge next to an order's status ("Partly returned") */
+.order-return-badge {
+  margin-left: 6px;
+}

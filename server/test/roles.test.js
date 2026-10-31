@@ -14,8 +14,8 @@ describe('the roles table', () => {
   // The exact table from API.md, section 2. If someone changes roles.js by accident, this fails.
   const expected = {
     admin: Object.keys(PERMISSIONS),
-    manager: ['view_reports', 'view_products', 'manage_products', 'view_orders', 'create_orders', 'update_orders', 'cancel_orders', 'view_users', 'manage_users'],
-    employee: ['view_reports', 'view_products', 'view_orders', 'create_orders', 'update_orders'],
+    manager: ['view_reports', 'view_products', 'manage_products', 'adjust_stock', 'view_orders', 'create_orders', 'update_orders', 'cancel_orders', 'manage_returns', 'manage_discounts', 'export_data', 'view_users', 'manage_users'],
+    employee: ['view_reports', 'view_products', 'adjust_stock', 'view_orders', 'create_orders', 'update_orders'],
     viewer: ['view_reports', 'view_products', 'view_orders'],
   }
 

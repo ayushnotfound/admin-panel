@@ -9,7 +9,7 @@ import './Activity.css'
 
 const PAGE_SIZE = 20
 
-const areaOptions = ['users', 'products', 'orders', 'account'] // the same areas as the server
+const areaOptions = ['users', 'products', 'orders', 'account', 'settings', 'discounts'] // the same areas as the server
 
 const formatDateTime = (iso) => new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' }).format(new Date(iso))
 

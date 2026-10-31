@@ -1,0 +1,208 @@
+/* The printable invoice (Invoice.jsx).
+   Two looks in one file: on screen it's a white sheet on the page background, and
+   @media print at the bottom strips away everything that shouldn't be on paper. */
+
+.invoice-page {
+  min-height: 100vh;
+  background: var(--bg);
+  padding: 24px 16px 48px;
+}
+
+.invoice-loading {
+  color: var(--text-muted);
+}
+
+/* The buttons above the sheet (screen only) */
+.invoice-toolbar {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  max-width: 800px;
+  margin: 0 auto 20px;
+}
+
+/* The sheet of paper itself */
+.invoice {
+  max-width: 800px;
+  margin: 0 auto;
+  padding: 40px;
+  background: var(--surface);
+  color: var(--text);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow);
+}
+
+/* ----- Header: the shop on the left, the invoice details on the right ----- */
+.invoice-header {
+  display: flex;
+  justify-content: space-between;
+  gap: 24px;
+  flex-wrap: wrap;
+  padding-bottom: 24px;
+  border-bottom: 2px solid var(--border);
+}
+
+.invoice-store {
+  font-size: 1.4rem;
+  margin-bottom: 6px;
+}
+
+.invoice-meta {
+  text-align: right;
+}
+
+.invoice-title {
+  font-size: 1.6rem;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--primary);
+}
+
+.invoice-number {
+  font-weight: 600;
+  font-size: 1.05rem;
+}
+
+.invoice-status {
+  margin-top: 8px;
+}
+
+/* ----- Who, where, how paid ----- */
+.invoice-parties {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 24px;
+  padding: 24px 0;
+}
+
+.invoice-label {
+  font-size: 0.75rem;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--text-muted);
+  margin-bottom: 6px;
+}
+
+.invoice-strong {
+  font-weight: 600;
+}
+
+.invoice-muted {
+  font-size: 0.9rem;
+  color: var(--text-muted);
+}
+
+/* ----- The items table ----- */
+.invoice-items {
+  width: 100%;
+  border-collapse: collapse;
+  margin-top: 8px;
+}
+
+.invoice-items th,
+.invoice-items td {
+  padding: 10px 8px;
+  text-align: left;
+  border-bottom: 1px solid var(--border);
+}
+
+.invoice-items thead th {
+  font-size: 0.75rem;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--text-muted);
+}
+
+/* Numbers line up on the right, in a font where every digit is the same width */
+.invoice-items .num {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.invoice-sku {
+  display: block;
+  font-size: 0.8rem;
+  color: var(--text-muted);
+}
+
+.invoice-items tfoot td {
+  font-weight: 700;
+  font-size: 1.05rem;
+  border-bottom: none;
+  border-top: 2px solid var(--border);
+}
+
+.invoice-footer {
+  margin-top: 32px;
+  padding-top: 16px;
+  border-top: 1px solid var(--border);
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 0.9rem;
+}
+
+/* Narrow screens: the three columns become one */
+@media (max-width: 640px) {
+  .invoice {
+    padding: 24px 20px;
+  }
+
+  .invoice-parties {
+    grid-template-columns: 1fr;
+  }
+
+  .invoice-meta {
+    text-align: left;
+  }
+}
+
+/* ===== On paper =====
+   The buttons disappear, the page background goes away, and the sheet fills the paper.
+   Colors are forced to black on white: printing the dark theme would waste a lot of ink
+   (and most browsers drop background colors when printing anyway). */
+@media print {
+  .invoice-toolbar {
+    display: none;
+  }
+
+  .invoice-page {
+    padding: 0;
+    background: #fff;
+    min-height: 0;
+  }
+
+  .invoice {
+    max-width: none;
+    margin: 0;
+    padding: 0;
+    border: none;
+    border-radius: 0;
+    box-shadow: none;
+    background: #fff;
+    color: #000;
+  }
+
+  .invoice-muted,
+  .invoice-label,
+  .invoice-items thead th,
+  .invoice-sku {
+    color: #444;
+  }
+
+  .invoice-title {
+    color: #000;
+  }
+
+  /* A row should never be split across two sheets of paper */
+  .invoice-items tr {
+    break-inside: avoid;
+  }
+}
+
+/* Returns listed under the items, when there are any */
+.invoice-returns {
+  margin-top: 24px;
+}

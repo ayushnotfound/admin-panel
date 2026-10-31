@@ -108,6 +108,31 @@ describe('what gets logged: products', () => {
     assert.deepEqual(entries[1].changes, [{ field: 'priceCents', from: 2499, to: 1999 }])
     assert.deepEqual(entries[2].changes, [{ field: 'isActive', from: true, to: false }])
   })
+
+  it('adjusting stock: the stock from → to, the reason, and the note if one was typed', async () => {
+    const asEmployee = await loginAs(await createUser({ role: 'employee', name: 'Ella Employee' }))
+    const product = await createProduct({ name: 'Wireless Mouse', stock: 42 })
+    await emptyTheLog()
+
+    await asEmployee
+      .post(`/api/products/${product.id}/adjust-stock`)
+      .send({ reason: 'received', quantity: 12, note: 'Delivery from TechSupply' })
+      .expect(200)
+    await asEmployee.post(`/api/products/${product.id}/adjust-stock`).send({ reason: 'count', quantity: 50 }).expect(200)
+
+    const entries = await allEntries()
+    assert.deepEqual(entries.map((e) => e.action), ['product.stock_adjusted', 'product.stock_adjusted'])
+    assert.ok(entries.every((e) => e.area === 'products' && e.actor.name === 'Ella Employee' && e.target.label === 'Wireless Mouse'))
+    assert.deepEqual(entries[0].changes, [
+      { field: 'stock', from: 42, to: 54 },
+      { field: 'reason', from: null, to: 'received' },
+      { field: 'note', from: null, to: 'Delivery from TechSupply' },
+    ])
+    assert.deepEqual(entries[1].changes, [
+      { field: 'stock', from: 54, to: 50 },
+      { field: 'reason', from: null, to: 'count' },
+    ])
+  })
 })
 
 describe('what gets logged: orders', () => {

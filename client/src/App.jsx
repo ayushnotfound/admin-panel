@@ -4,9 +4,12 @@ import ProtectedRoute from './components/ProtectedRoute'
 import Login from './pages/Login'
 import ChangePassword from './pages/ChangePassword'
 import Dashboard from './pages/Dashboard'
+import Reports from './pages/Reports'
 import Orders from './pages/Orders'
+import Invoice from './pages/Invoice'
 import Customers from './pages/Customers'
 import Products from './pages/Products'
+import Discounts from './pages/Discounts'
 import Users from './pages/Users'
 import Activity from './pages/Activity'
 import Settings from './pages/Settings'
@@ -26,14 +29,22 @@ function App() {
         {/* First login with a temporary password: a page of its own, without the sidebar */}
         <Route path="/change-password" element={<ChangePassword />} />
 
+        {/* The printable invoice is also outside the Layout frame: there's no sidebar or
+            top bar on it, so nothing but the invoice ends up on the paper. */}
+        <Route element={<ProtectedRoute permission="view_orders" />}>
+          <Route path="/orders/:id/invoice" element={<Invoice />} />
+        </Route>
+
         {/* ...the rest is shown inside the Layout frame */}
         <Route element={<Layout />}>
           {/* "/" has no page of its own, so send the user to the dashboard */}
           <Route path="/" element={<Navigate to="/dashboard" replace />} />
 
           {/* Each page also checks a permission (the list comes from the server) */}
+          {/* Reports answer the same kind of question as the Dashboard, so: same permission */}
           <Route element={<ProtectedRoute permission="view_reports" />}>
             <Route path="/dashboard" element={<Dashboard />} />
+            <Route path="/reports" element={<Reports />} />
           </Route>
           {/* Customers are built from orders, so whoever sees orders sees customers too */}
           <Route element={<ProtectedRoute permission="view_orders" />}>
@@ -42,6 +53,9 @@ function App() {
           </Route>
           <Route element={<ProtectedRoute permission="view_products" />}>
             <Route path="/products" element={<Products />} />
+          </Route>
+          <Route element={<ProtectedRoute permission="manage_discounts" />}>
+            <Route path="/discounts" element={<Discounts />} />
           </Route>
           <Route element={<ProtectedRoute permission="view_users" />}>
             <Route path="/users" element={<Users />} />

@@ -46,7 +46,7 @@ function Dashboard() {
     return <ListPlaceholder loadingText="Loading the dashboard…" error={error} onRetry={retry} what="dashboard" />
   }
 
-  const { stats, monthly, lowStock, lowStockLimit, recentOrders } = data
+  const { stats, monthly, lowStock, recentOrders } = data
   const sameDays = 'vs same days last month'
 
   // The 4 cards. Revenue arrives in cents → dollars for showing.
@@ -123,14 +123,17 @@ function Dashboard() {
             {can('view_products') && <Link to="/products" className="dashboard-link">All products →</Link>}
           </div>
           {lowStock.length === 0 ? (
-            <p className="dashboard-empty">Every product has more than {lowStockLimit} in stock. 👍</p>
+            <p className="dashboard-empty">Nothing is running low. 👍</p>
           ) : (
             <ul className="dashboard-list">
               {lowStock.map((product) => (
                 <li key={product.id}>
                   <div>
                     <span className="cell-strong">{product.name}</span>
-                    <span className="cell-sub">{product.sku}</span>
+                    {/* Each product has its own reorder level: 3 laptops is fine, 3 cables is not */}
+                    <span className="cell-sub">
+                      {product.sku} · reorder level {product.reorderLevel}
+                    </span>
                   </div>
                   <span className={product.stock === 0 ? 'badge badge-down' : 'badge badge-warning'}>
                     {product.stock === 0 ? 'Out of stock' : `${product.stock} left`}

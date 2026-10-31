@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import { openTestDB, clearTestDB, closeTestDB, createUser, createProduct, loginAs } from './helpers.js'
 import Product from '../src/models/Product.js'
 import Order from '../src/models/Order.js'
+import Activity from '../src/models/Activity.js'
 
 // Tests for /api/orders (API.md, section 8) — especially the stock and status rules.
 
@@ -195,5 +196,132 @@ describe('GET /api/orders', () => {
     assert.deepEqual(res.body.items.map((o) => o.orderNumber), ['ORD-01001', 'ORD-01003'])
 
     await asViewer.get('/api/orders?customerEmail=nope').expect(400)
+  })
+})
+
+// ----- The paperwork around an order: address, payment, tracking, note (Phase 14) -----
+describe('PATCH /api/orders/:id', () => {
+  // A pending order with one line, made through the real endpoint
+  async function makeOrder(agent, extra = {}) {
+    const product = await createProduct({ stock: 10 })
+    const res = await agent
+      .post('/api/orders')
+      .send({ customer, items: [{ productId: product.id, quantity: 1 }], ...extra })
+      .expect(201)
+    return res.body.order
+  }
+
+  it('saves the address, payment method and note when the order is created', async () => {
+    const asEmployee = await loginAs(await createUser({ role: 'employee' }))
+    const order = await makeOrder(asEmployee, {
+      shippingAddress: { line1: ' 12 Main Street ', city: 'Bristol', postcode: 'BS1 4ST' },
+      paymentMethod: 'card',
+      notes: 'Ring the bell twice',
+    })
+
+    assert.equal(order.shippingAddress.line1, '12 Main Street') // trimmed
+    assert.equal(order.shippingAddress.country, '') // parts left out are empty, not missing
+    assert.equal(order.paymentMethod, 'card')
+    assert.equal(order.notes, 'Ring the bell twice')
+    assert.equal(order.trackingNumber, '') // the parcel doesn't exist yet
+  })
+
+  it('defaults to cash, no address and no note', async () => {
+    const asEmployee = await loginAs(await createUser({ role: 'employee' }))
+    const order = await makeOrder(asEmployee)
+
+    assert.equal(order.paymentMethod, 'cash')
+    assert.equal(order.notes, '')
+    assert.deepEqual(order.shippingAddress, { line1: '', line2: '', city: '', postcode: '', country: '' })
+  })
+
+  it('adds a tracking number later, and logs what changed', async () => {
+    const asEmployee = await loginAs(await createUser({ role: 'employee', name: 'Ella Employee' }))
+    const order = await makeOrder(asEmployee)
+    await Activity.deleteMany({})
+
+    const res = await asEmployee
+      .patch(`/api/orders/${order.id}`)
+      .send({ trackingNumber: 'TRK-99', carrier: 'FastPost', paymentMethod: 'bank_transfer' })
+      .expect(200)
+
+    assert.equal(res.body.order.trackingNumber, 'TRK-99')
+    assert.equal(res.body.order.carrier, 'FastPost')
+    // Nothing about the receipt itself changed
+    assert.equal(res.body.order.totalCents, order.totalCents)
+    assert.equal(res.body.order.status, 'pending')
+
+    const entries = await Activity.find({ action: 'order.updated' })
+    assert.equal(entries.length, 1)
+    assert.equal(entries[0].target.label, order.orderNumber)
+    assert.deepEqual(entries[0].changes.map((change) => change.field).sort(), ['carrier', 'paymentMethod', 'trackingNumber'])
+  })
+
+  it('logs an address change as ONE readable line', async () => {
+    const asEmployee = await loginAs(await createUser({ role: 'employee' }))
+    const order = await makeOrder(asEmployee, { shippingAddress: { line1: '1 Old Road', city: 'Bath' } })
+    await Activity.deleteMany({})
+
+    await asEmployee
+      .patch(`/api/orders/${order.id}`)
+      .send({ shippingAddress: { line1: '2 New Road', city: 'Bath' } })
+      .expect(200)
+
+    const entry = await Activity.findOne({ action: 'order.updated' })
+    assert.deepEqual(
+      entry.changes.map(({ field, from, to }) => ({ field, from, to })),
+      [{ field: 'shippingAddress', from: '1 Old Road, Bath', to: '2 New Road, Bath' }],
+    )
+  })
+
+  it('replaces the whole address, so a left-out part is cleared', async () => {
+    const asEmployee = await loginAs(await createUser({ role: 'employee' }))
+    const order = await makeOrder(asEmployee, { shippingAddress: { line1: '1 Old Road', city: 'Bath' } })
+
+    const res = await asEmployee.patch(`/api/orders/${order.id}`).send({ shippingAddress: { line1: '1 Old Road' } }).expect(200)
+    assert.equal(res.body.order.shippingAddress.city, '')
+  })
+
+  it('writes no log entry when nothing actually changed', async () => {
+    const asEmployee = await loginAs(await createUser({ role: 'employee' }))
+    const order = await makeOrder(asEmployee, { notes: 'Same note' })
+    await Activity.deleteMany({})
+
+    await asEmployee.patch(`/api/orders/${order.id}`).send({ notes: 'Same note' }).expect(200)
+    assert.equal(await Activity.countDocuments({ action: 'order.updated' }), 0)
+  })
+
+  it('refuses everything but a note on a cancelled order', async () => {
+    const asManager = await loginAs(await createUser({ role: 'manager' }))
+    const order = await makeOrder(asManager)
+    await asManager.patch(`/api/orders/${order.id}/status`).send({ status: 'cancelled' }).expect(200)
+
+    const refused = await asManager.patch(`/api/orders/${order.id}`).send({ trackingNumber: 'TRK-1' }).expect(409)
+    assert.match(refused.body.message, /cancelled order/)
+
+    // ...but a note explaining why is still welcome
+    const noted = await asManager.patch(`/api/orders/${order.id}`).send({ notes: 'Customer changed their mind' }).expect(200)
+    assert.equal(noted.body.order.notes, 'Customer changed their mind')
+  })
+
+  it('checks the fields, and refuses anything that belongs to the receipt', async () => {
+    const asEmployee = await loginAs(await createUser({ role: 'employee' }))
+    const order = await makeOrder(asEmployee)
+
+    const badMethod = await asEmployee.patch(`/api/orders/${order.id}`).send({ paymentMethod: 'bitcoin' }).expect(400)
+    assert.ok(badMethod.body.errors.paymentMethod)
+
+    const longNote = await asEmployee.patch(`/api/orders/${order.id}`).send({ notes: 'x'.repeat(501) }).expect(400)
+    assert.match(longNote.body.errors.notes, /at most 500/)
+
+    // zod drops unknown fields, so a sneaked-in total is simply ignored — never applied
+    const sneaky = await asEmployee.patch(`/api/orders/${order.id}`).send({ totalCents: 1, items: [] }).expect(200)
+    assert.equal(sneaky.body.order.totalCents, order.totalCents)
+    assert.equal(sneaky.body.order.items.length, 1)
+  })
+
+  it('answers 404 for an order that does not exist', async () => {
+    const asEmployee = await loginAs(await createUser({ role: 'employee' }))
+    await asEmployee.patch('/api/orders/0123456789abcdef01234567').send({ notes: 'x' }).expect(404)
   })
 })

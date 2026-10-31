@@ -14,6 +14,9 @@ import ordersRoutes from './routes/orders.js'
 import customersRoutes from './routes/customers.js'
 import dashboardRoutes from './routes/dashboard.js'
 import activityRoutes from './routes/activity.js'
+import settingsRoutes from './routes/settings.js'
+import reportsRoutes from './routes/reports.js'
+import discountsRoutes from './routes/discounts.js'
 
 // Builds the Express app — but does NOT start listening (server.js does that).
 // Keeping the two apart lets the tests use the app without opening a real port.
@@ -55,6 +58,9 @@ app.use('/api/orders', ordersRoutes)
 app.use('/api/customers', customersRoutes)
 app.use('/api/dashboard', dashboardRoutes)
 app.use('/api/activity', activityRoutes)
+app.use('/api/settings', settingsRoutes)
+app.use('/api/reports', reportsRoutes)
+app.use('/api/discounts', discountsRoutes)
 
 // ----- The React app (production only) -----
 // In development, Vite serves React on port 5173. In production there's no Vite: `npm run build`

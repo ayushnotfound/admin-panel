@@ -5,6 +5,8 @@ import { createProduct, updateProduct } from '../api/products'
 import { toCents, centsToInput } from '../utils/money'
 
 // The pop-up for ADDING or EDITING a product. It talks to the API itself.
+// The stock can only be typed in for a NEW product (its starting stock). After that, every change
+// needs a reason, so it goes through the Stock pop-up's "Adjust stock" instead.
 // Props:
 //  - product:    the product to edit, or null to add a new one
 //  - categories: existing categories, offered as suggestions (a new one can be typed)
@@ -13,14 +15,15 @@ function ProductFormModal({ product, categories, onSaved, onClose }) {
   const isNew = !product
   const categoryListId = useId() // links the category box to its suggestion list
 
-  // Price and stock are kept as TEXT while typing ("24.9" is fine half-way through "24.99")
-  // and only turned into numbers when saving.
+  // Price, stock and reorder level are kept as TEXT while typing ("24.9" is fine half-way through
+  // "24.99") and only turned into numbers when saving.
   const [form, setForm] = useState(() => ({
     name: product?.name ?? '',
     sku: product?.sku ?? '',
     category: product?.category ?? '',
     price: product ? centsToInput(product.priceCents) : '',
-    stock: product ? String(product.stock) : '0',
+    stock: '0', // only used when adding
+    reorderLevel: product ? String(product.reorderLevel) : '5',
     isActive: product?.isActive ?? true,
   }))
   const [errors, setErrors] = useState({})
@@ -37,19 +40,22 @@ function ProductFormModal({ product, categories, onSaved, onClose }) {
     setGeneralError('')
 
     // Turn the typed text into the numbers the server expects — and catch typos here
+    const wholeNumber = (text) => (/^\d+$/.test(text.trim()) ? Number(text) : null)
     const priceCents = toCents(form.price)
-    const stock = /^\d+$/.test(form.stock.trim()) ? Number(form.stock) : null
+    const stock = wholeNumber(form.stock)
+    const reorderLevel = wholeNumber(form.reorderLevel)
     const localErrors = {}
     if (priceCents === null) localErrors.priceCents = 'Enter a price like 24.99'
-    if (stock === null) localErrors.stock = 'Enter a whole number, like 25'
+    if (isNew && stock === null) localErrors.stock = 'Enter a whole number, like 25'
+    if (reorderLevel === null) localErrors.reorderLevel = 'Enter a whole number, like 5'
     setErrors(localErrors)
     if (Object.keys(localErrors).length > 0) return
 
-    const values = { name: form.name, sku: form.sku, category: form.category, priceCents, stock }
+    const values = { name: form.name, sku: form.sku, category: form.category, priceCents, reorderLevel }
     setIsSaving(true)
     try {
       if (isNew) {
-        onSaved(await createProduct(values))
+        onSaved(await createProduct({ ...values, stock }))
       } else {
         // Send only what changed
         const all = { ...values, isActive: form.isActive }
@@ -111,7 +117,23 @@ function ProductFormModal({ product, categories, onSaved, onClose }) {
             />
           </FormField>
 
-          <FormField label="In stock" error={errors.stock}>
+          <FormField label="Reorder level" error={errors.reorderLevel} hint="“Running low” at or below this">
+            <input
+              className="input"
+              name="reorderLevel"
+              type="number"
+              min="0"
+              step="1"
+              value={form.reorderLevel}
+              onChange={handleChange}
+              aria-invalid={Boolean(errors.reorderLevel)}
+              required
+            />
+          </FormField>
+        </div>
+
+        {isNew ? (
+          <FormField label="Starting stock" error={errors.stock} hint="Later changes go through Stock → Adjust stock, with a reason">
             <input
               className="input"
               name="stock"
@@ -124,7 +146,12 @@ function ProductFormModal({ product, categories, onSaved, onClose }) {
               required
             />
           </FormField>
-        </div>
+        ) : (
+          <p className="field-hint">
+            In stock: <strong>{product.stock}</strong>. To change it, use <strong>Stock → Adjust stock</strong>, so every
+            change has a reason.
+          </p>
+        )}
 
         {!isNew && (
           <div className="form-section">

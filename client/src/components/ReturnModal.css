@@ -1,0 +1,36 @@
+/* The "Take a return" pop-up (ReturnModal.jsx) */
+
+.return-lines {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+/* One order line: what it is on the left, how many came back on the right */
+.return-line {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--bg);
+}
+
+.return-qty {
+  width: 80px;
+  text-align: right;
+}
+
+/* The running refund, like the total in the New order pop-up */
+.return-preview {
+  padding-top: 12px;
+  border-top: 1px solid var(--border);
+  font-size: 1.05rem;
+}
+
+.return-preview-note {
+  font-size: 0.85rem;
+  color: var(--text-muted);
+}

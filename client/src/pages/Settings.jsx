@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import StoreDetailsForm from '../components/StoreDetailsForm'
 import { useTheme } from '../context/ThemeContext'
 import { getRoles } from '../api/roles'
 import './Settings.css'
@@ -44,6 +45,13 @@ function Settings() {
             <span className="switch-slider" />
           </label>
         </div>
+      </div>
+
+      {/* The shop's own details — they end up on every invoice */}
+      <div className="card">
+        <h2>Shop details &amp; tax</h2>
+        <p className="settings-hint">Printed at the top of every invoice, and the tax added to new orders.</p>
+        <StoreDetailsForm />
       </div>
 
       {/* Read-only overview of role-based access */}

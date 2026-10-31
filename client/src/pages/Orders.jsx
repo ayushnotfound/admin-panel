@@ -5,11 +5,14 @@ import ListPlaceholder from '../components/ListPlaceholder'
 import OrderStatusBadge from '../components/OrderStatusBadge'
 import OrderDetailsModal from '../components/OrderDetailsModal'
 import NewOrderModal from '../components/NewOrderModal'
+import ExportButton from '../components/ExportButton'
 import { useAuth } from '../context/AuthContext'
 import { useDebouncedValue } from '../hooks/useDebouncedValue'
 import { usePagedList } from '../hooks/usePagedList'
 import { getOrders } from '../api/orders'
+import { downloadOrdersCsv } from '../api/reports'
 import { formatMoney } from '../utils/money'
+import { returnStateLabels } from '../utils/orders'
 import { nextSort } from '../utils/sorting'
 // (no Orders.css: this page only uses the shared "List pages" styles in index.css)
 
@@ -38,6 +41,7 @@ function Orders() {
   const [search, setSearch] = useState('')
   const debouncedSearch = useDebouncedValue(search.trim())
   const [status, setStatus] = useState('')
+  const [returned, setReturned] = useState('') // '' = all orders, 'true' = only ones with a return
   const [from, setFrom] = useState('') // "YYYY-MM-DD" — exactly what <input type="date"> gives
   const [to, setTo] = useState('')
   const [sort, setSort] = useState({ key: 'createdAt', order: 'desc' })
@@ -46,6 +50,7 @@ function Orders() {
   const { data, isLoading, error, reload } = usePagedList(getOrders, {
     search: debouncedSearch,
     status,
+    returned,
     from,
     to,
     sort: sort.key,
@@ -70,6 +75,7 @@ function Orders() {
   const clearFilters = () => {
     setSearch('')
     setStatus('')
+    setReturned('')
     setFrom('')
     setTo('')
     setPage(1)
@@ -86,7 +92,7 @@ function Orders() {
     return <ListPlaceholder loadingText="Loading orders…" error={error} onRetry={reload} what="orders" />
   }
 
-  const hasFilters = search || status || from || to
+  const hasFilters = search || status || returned || from || to
 
   return (
     <div className="card">
@@ -116,6 +122,15 @@ function Orders() {
               </option>
             ))}
           </select>
+          <select
+            className="input list-select"
+            value={returned}
+            onChange={changeFilter(setReturned)}
+            aria-label="Filter by returns"
+          >
+            <option value="">Any return</option>
+            <option value="true">With a return</option>
+          </select>
           <label className="list-date">
             <span>From</span>
             <input className="input" type="date" value={from} max={to || undefined} onChange={changeFilter(setFrom)} />
@@ -129,6 +144,7 @@ function Orders() {
               Clear
             </button>
           )}
+          <ExportButton download={downloadOrdersCsv} params={{ status, from, to }} />
           {canCreate && (
             <button className="btn btn-primary" onClick={() => setIsCreating(true)}>
               + New order
@@ -169,9 +185,16 @@ function Orders() {
                   {order.customer.email && <span className="cell-sub">{order.customer.email}</span>}
                 </td>
                 <td className="num">{order.itemCount}</td>
-                <td className="num">{formatMoney(order.totalCents)}</td>
+                <td className="num">
+                  {formatMoney(order.totalCents)}
+                  {order.refundedCents > 0 && <span className="cell-sub">−{formatMoney(order.refundedCents)} refunded</span>}
+                </td>
                 <td>
                   <OrderStatusBadge status={order.status} />
+                  {/* The server works out `returnState` ('none' | 'partial' | 'full') */}
+                  {order.returnState !== 'none' && (
+                    <span className="badge badge-warning order-return-badge">{returnStateLabels[order.returnState]}</span>
+                  )}
                 </td>
                 <td>{order.createdBy.name}</td>
                 <td>
