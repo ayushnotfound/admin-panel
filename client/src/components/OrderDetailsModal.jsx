@@ -7,7 +7,8 @@ import ReturnModal from './ReturnModal'
 import { useAuth } from '../context/AuthContext'
 import { updateOrderStatus } from '../api/orders'
 import { formatMoney, formatRate } from '../utils/money'
-import { addressLines, hasAddress, paymentMethodLabels, returnReasonLabels, netPaidCents } from '../utils/orders'
+import { paymentMethodLabels, returnReasonLabels, netPaidCents } from '../utils/orders'
+import { addressLines, hasAddress } from '../utils/address'
 import './OrderDetailsModal.css'
 
 // The button text for each next step

@@ -1,0 +1,214 @@
+/* ===== The notification bell (NotificationBell.jsx) =====
+   The button lives in the header strip; the panel hangs off it. */
+
+.bell {
+  /* The panel is positioned against THIS box, so it always hangs under the bell
+     wherever the header puts it. */
+  position: relative;
+  flex: none;
+}
+
+/* The button matches the theme switch next to it exactly — same size, same
+   border, same hover — because they are two buttons of the same kind. */
+.bell-btn {
+  position: relative;
+  width: var(--control-height);
+  height: var(--control-height);
+  display: grid;
+  place-items: center;
+  border: 1px solid var(--glass-border);
+  border-radius: 50%;
+  background: var(--glass-bg);
+  color: var(--text);
+  transition: border-color var(--transition), background-color var(--transition), box-shadow var(--transition);
+}
+
+.bell-btn:hover {
+  border-color: var(--primary);
+  background: var(--surface-sunken);
+  box-shadow: 0 0 0 4px var(--primary-soft);
+}
+
+/* ===== The count =====
+   It sits on the rim of the button rather than inside it, so the bell itself
+   stays recognisable. `min-width` with a pill radius means "3" is a circle and
+   "99+" stretches into a lozenge instead of being clipped. */
+.bell-badge {
+  position: absolute;
+  top: -3px;
+  right: -3px;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 5px;
+  display: grid;
+  place-items: center;
+  border-radius: var(--radius-pill);
+  /* The accent at full strength. This is the one thing in the header allowed to
+     shout: an unread count nobody notices is a pointless unread count. */
+  background: var(--primary-gradient);
+  color: var(--on-primary);
+  font-size: 0.65rem;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  line-height: 1;
+  /* A ring in the header's own colour cuts the badge out of the button's edge */
+  box-shadow: 0 0 0 2px var(--glass-bg-weak), var(--accent-lift);
+}
+
+/* ===== The panel ===== */
+.bell-panel {
+  position: absolute;
+  top: calc(100% + 10px);
+  /* Anchored to the RIGHT edge of the bell: the bell sits near the right of the
+     header, so a panel growing leftwards is the only one that fits. */
+  right: 0;
+  z-index: 40; /* above the header (30) */
+  width: min(360px, calc(100vw - 32px));
+  max-height: min(70vh, 520px);
+  overflow-y: auto;
+  padding: 6px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  /* A top-level floating pane, so it gets the real blur and the deep shadow —
+     it is the nearest thing to the viewer apart from a pop-up. */
+  background: var(--glass-bg);
+  box-shadow: var(--glass-shadow), 0 0 0 1px var(--primary-soft);
+  -webkit-backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-saturate));
+  backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-saturate));
+  animation: bell-panel-in 0.14s ease-out;
+}
+
+/* Fades up from 4px above its resting place: the panel appears to drop out of
+   the bell. Reduced motion switches this off (see index.css). */
+@keyframes bell-panel-in {
+  from {
+    opacity: 0;
+    transform: translateY(-4px);
+  }
+}
+
+.bell-panel-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 8px 10px 10px;
+  border-bottom: 1px solid var(--border);
+}
+
+.bell-panel-title {
+  font-size: var(--fs-md);
+  font-weight: 600;
+}
+
+.bell-panel-note {
+  font-size: var(--fs-xs);
+  color: var(--text-muted);
+}
+
+.bell-empty {
+  padding: 28px 10px;
+  text-align: center;
+  color: var(--text-muted);
+  font-size: var(--fs-base);
+}
+
+.bell-list {
+  list-style: none;
+}
+
+/* ===== One notification =====
+   Icon on the left, three lines of text, and (if it is new) a violet dot on the
+   right. The whole row is the link, so the hit area is the row and not just the
+   words — the same reason a nav link is a pill rather than its text. */
+.bell-item {
+  position: relative;
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 10px;
+  border-radius: var(--radius-sm);
+  transition: background-color var(--transition);
+}
+
+.bell-item:hover {
+  background: var(--surface-sunken);
+}
+
+.bell-item-icon {
+  width: 30px;
+  height: 30px;
+  flex: none;
+  display: grid;
+  place-items: center;
+  border-radius: 9px;
+  border: 1px solid var(--border);
+  background: var(--surface-sunken);
+  font-size: 0.95rem;
+  line-height: 1;
+}
+
+/* The unread ones get the violet wash, so "new" is readable at a glance down
+   the list rather than one dot at a time. */
+.bell-item.is-unread {
+  background: var(--primary-soft);
+}
+
+.bell-item.is-unread:hover {
+  background: var(--nav-active);
+}
+
+.bell-item.is-unread .bell-item-icon {
+  border-color: var(--accent-rim);
+}
+
+.bell-item-text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0; /* lets the long lines below shorten instead of widening the panel */
+}
+
+.bell-item-title {
+  font-size: var(--fs-base);
+  font-weight: 600;
+  color: var(--text);
+}
+
+/* The facts line. It wraps rather than being cut off: "2 items back · $97.65
+   refunded · damaged" is the useful part of a return notification. */
+.bell-item-detail {
+  font-size: var(--fs-sm);
+  color: var(--text-muted);
+  overflow-wrap: anywhere;
+}
+
+.bell-item-when {
+  font-size: var(--fs-xs);
+  color: var(--text-subtle);
+}
+
+.bell-item-dot {
+  width: 7px;
+  height: 7px;
+  flex: none;
+  margin-top: 6px;
+  border-radius: 50%;
+  background: var(--primary-bright);
+  box-shadow: 0 0 8px var(--accent-rim);
+}
+
+/* ===== Phones =====
+   The header is only 16px from each edge down here, so the panel takes nearly
+   the whole width and is pinned to the right edge of the screen rather than to
+   the bell — otherwise it would hang off the side. */
+@media (max-width: 600px) {
+  .bell-panel {
+    position: fixed;
+    top: calc(var(--header-height) + 8px);
+    right: 16px;
+    left: 16px;
+    width: auto;
+    max-height: calc(100vh - var(--header-height) - 24px);
+  }
+}

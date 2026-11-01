@@ -11,6 +11,7 @@ import { toJSON } from './toJSON.js'
 export const ACTION_AREAS = {
   'user.created': 'users',
   'user.updated': 'users',
+  'user.manager_changed': 'users', // moved to another manager's team (Phase 19)
   'user.password_reset': 'users',
   'user.deleted': 'users',
   'product.created': 'products',
@@ -20,6 +21,11 @@ export const ACTION_AREAS = {
   'order.status_changed': 'orders',
   'order.updated': 'orders',
   'order.returned': 'orders',
+  // A customer RECORD (Phase 20). Nothing here is written when an order is placed: an order
+  // carries its own copy of the customer, and the order entry already says who it was for.
+  'customer.created': 'customers',
+  'customer.updated': 'customers',
+  'customer.deleted': 'customers',
   'account.signed_in': 'account',
   'account.password_changed': 'account',
   'account.profile_updated': 'account',
@@ -27,7 +33,7 @@ export const ACTION_AREAS = {
   'discount.created': 'discounts',
   'discount.updated': 'discounts',
 }
-export const AREAS = [...new Set(Object.values(ACTION_AREAS))] // ['users', 'products', 'orders', 'account', 'settings', 'discounts']
+export const AREAS = [...new Set(Object.values(ACTION_AREAS))] // ['users', 'products', 'orders', 'customers', 'account', 'settings', 'discounts']
 
 const activitySchema = new mongoose.Schema(
   {
@@ -42,7 +48,7 @@ const activitySchema = new mongoose.Schema(
     },
     target: {
       id: { type: mongoose.Schema.Types.ObjectId, required: true },
-      label: { type: String, required: true }, // a user's or product's name, or an order number
+      label: { type: String, required: true }, // a user's, product's or customer's name, or an order number
     },
 
     // Only the fields that really changed: [{ field: 'priceCents', from: 2499, to: 1999 }].

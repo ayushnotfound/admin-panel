@@ -48,7 +48,7 @@ const product0Id = '6710c0ffee0000000000a001'
 
 describe('GET /api/reports', () => {
   it('sums up a period: net revenue, items sold and the average order', async () => {
-    const asViewer = await loginAs(await createUser({ role: 'viewer' }))
+    const asEmployee = await loginAs(await createUser({ role: 'employee' }))
     const mouse = await createProduct({ name: 'Mouse', priceCents: 2500 })
     const cable = await createProduct({ name: 'Cable', priceCents: 1000 })
 
@@ -66,7 +66,7 @@ describe('GET /api/reports', () => {
       makeOrder({ lines: [{ product: mouse, quantity: 10 }], createdAt: daysAgo(1), status: 'cancelled' }),
     ])
 
-    const res = await asViewer.get('/api/reports').expect(200)
+    const res = await asEmployee.get('/api/reports').expect(200)
     const { summary } = res.body
 
     assert.equal(summary.orders, 2) // the cancelled one isn't counted
@@ -79,7 +79,7 @@ describe('GET /api/reports', () => {
   })
 
   it('defaults to the last 30 days and leaves older orders out', async () => {
-    const asViewer = await loginAs(await createUser({ role: 'viewer' }))
+    const asEmployee = await loginAs(await createUser({ role: 'employee' }))
     const product = await createProduct({ priceCents: 1000 })
 
     await Order.create([
@@ -87,18 +87,18 @@ describe('GET /api/reports', () => {
       makeOrder({ lines: [{ product, quantity: 1 }], createdAt: daysAgo(90) }), // too old
     ])
 
-    const res = await asViewer.get('/api/reports').expect(200)
+    const res = await asEmployee.get('/api/reports').expect(200)
     assert.equal(res.body.summary.orders, 1)
     assert.equal(res.body.range.to, today)
     assert.equal(res.body.daily.length, 30) // one row per day, including the quiet ones
   })
 
   it('honours from/to and gives every day in the range, zeros included', async () => {
-    const asViewer = await loginAs(await createUser({ role: 'viewer' }))
+    const asEmployee = await loginAs(await createUser({ role: 'employee' }))
     const product = await createProduct({ priceCents: 500 })
     await Order.create(makeOrder({ lines: [{ product, quantity: 2 }], createdAt: new Date('2026-03-02T10:00:00Z') }))
 
-    const res = await asViewer.get('/api/reports?from=2026-03-01&to=2026-03-05').expect(200)
+    const res = await asEmployee.get('/api/reports?from=2026-03-01&to=2026-03-05').expect(200)
     assert.equal(res.body.daily.length, 5)
     assert.deepEqual(
       res.body.daily.map((day) => day.revenueCents),
@@ -108,7 +108,7 @@ describe('GET /api/reports', () => {
   })
 
   it('ranks the top products and groups money by category', async () => {
-    const asViewer = await loginAs(await createUser({ role: 'viewer' }))
+    const asEmployee = await loginAs(await createUser({ role: 'employee' }))
     const laptop = await createProduct({ name: 'Laptop', category: 'Computers', priceCents: 50000 })
     const mouse = await createProduct({ name: 'Mouse', category: 'Accessories', priceCents: 2500 })
     const pad = await createProduct({ name: 'Pad', category: 'Accessories', priceCents: 1000 })
@@ -118,7 +118,7 @@ describe('GET /api/reports', () => {
       makeOrder({ lines: [{ product: mouse, quantity: 4 }, { product: pad, quantity: 2 }], createdAt: daysAgo(1) }),
     ])
 
-    const res = await asViewer.get('/api/reports').expect(200)
+    const res = await asEmployee.get('/api/reports').expect(200)
 
     assert.deepEqual(
       res.body.topProducts.map((row) => [row.name, row.quantitySold, row.revenueCents]),
@@ -138,7 +138,7 @@ describe('GET /api/reports', () => {
   })
 
   it('takes returned items off a product and its category', async () => {
-    const asViewer = await loginAs(await createUser({ role: 'viewer' }))
+    const asEmployee = await loginAs(await createUser({ role: 'employee' }))
     const mouse = await createProduct({ name: 'Mouse', category: 'Accessories', priceCents: 2500 })
 
     await Order.create(
@@ -150,14 +150,14 @@ describe('GET /api/reports', () => {
       }),
     )
 
-    const res = await asViewer.get('/api/reports').expect(200)
+    const res = await asEmployee.get('/api/reports').expect(200)
     assert.equal(res.body.topProducts[0].quantitySold, 3) // not 4
     assert.equal(res.body.topProducts[0].revenueCents, 7500)
     assert.equal(res.body.byCategory[0].revenueCents, 7500)
   })
 
   it('groups by the staff name stored on the order, and by payment method', async () => {
-    const asViewer = await loginAs(await createUser({ role: 'viewer' }))
+    const asEmployee = await loginAs(await createUser({ role: 'employee' }))
     const product = await createProduct({ priceCents: 1000 })
 
     await Order.create([
@@ -166,7 +166,7 @@ describe('GET /api/reports', () => {
       makeOrder({ lines: [{ product, quantity: 1 }], createdAt: daysAgo(1), staff: 'Max Manager', paymentMethod: 'card' }),
     ])
 
-    const res = await asViewer.get('/api/reports').expect(200)
+    const res = await asEmployee.get('/api/reports').expect(200)
     assert.deepEqual(
       res.body.byStaff.map((row) => [row.name, row.orders, row.revenueCents]),
       [
@@ -184,8 +184,8 @@ describe('GET /api/reports', () => {
   })
 
   it('answers with zeros, not an error, when nothing happened', async () => {
-    const asViewer = await loginAs(await createUser({ role: 'viewer' }))
-    const res = await asViewer.get('/api/reports?from=2020-01-01&to=2020-01-03').expect(200)
+    const asEmployee = await loginAs(await createUser({ role: 'employee' }))
+    const res = await asEmployee.get('/api/reports?from=2020-01-01&to=2020-01-03').expect(200)
 
     assert.deepEqual(res.body.summary, {
       orders: 0,
@@ -203,15 +203,15 @@ describe('GET /api/reports', () => {
   })
 
   it('refuses a backwards or far too long range', async () => {
-    const asViewer = await loginAs(await createUser({ role: 'viewer' }))
+    const asEmployee = await loginAs(await createUser({ role: 'employee' }))
 
-    const backwards = await asViewer.get('/api/reports?from=2026-05-01&to=2026-04-01').expect(400)
+    const backwards = await asEmployee.get('/api/reports?from=2026-05-01&to=2026-04-01').expect(400)
     assert.match(backwards.body.errors.from, /on or before/)
 
-    const tooLong = await asViewer.get('/api/reports?from=2020-01-01&to=2026-01-01').expect(400)
+    const tooLong = await asEmployee.get('/api/reports?from=2020-01-01&to=2026-01-01').expect(400)
     assert.match(tooLong.body.errors.to, /at most 366 days/)
 
-    await asViewer.get('/api/reports?from=01-05-2026').expect(400)
+    await asEmployee.get('/api/reports?from=01-05-2026').expect(400)
   })
 })
 

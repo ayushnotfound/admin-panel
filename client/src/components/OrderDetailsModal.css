@@ -71,7 +71,7 @@
   font-size: 0.9rem;
   padding: 10px 12px;
   border-radius: var(--radius);
-  background: var(--bg);
+  background: var(--surface-sunken);
 }
 
 /* Money that went back to the customer */
@@ -90,7 +90,7 @@
 .order-returns li {
   padding: 10px 12px;
   border-radius: var(--radius);
-  background: var(--bg);
+  background: var(--surface-sunken);
   display: flex;
   flex-direction: column;
   gap: 2px;

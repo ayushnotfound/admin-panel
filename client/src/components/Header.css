@@ -1,0 +1,135 @@
+/* ===== The glass header =====
+   A thin strip across the top of the content column: the page title on the
+   left, the theme switch and avatar on the right. The links used to live here
+   too; they are in the Sidebar now.
+
+   This is one of the places where the blur really earns its keep: the header
+   is `sticky`, so the page content genuinely slides underneath it and you can
+   watch it being frosted as it goes.
+
+   z-index 30 puts it above the page. On a narrow screen the sidebar drawer
+   (40) and its backdrop (35) deliberately pass over the top of it. Modals are
+   <dialog> elements, which the browser paints in its own "top layer" above
+   everything, so no z-index here can ever cover a pop-up. */
+.header {
+  position: sticky;
+  top: 0;
+  z-index: 30;
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  height: var(--header-height);
+  padding: 0 24px;
+  /* The same near-black as the rail next door (--glass-bg-weak), so the two
+     read as one continuous frame around the content rather than as two
+     separate strips of chrome. */
+  background: var(--glass-bg-weak);
+  border-bottom: 1px solid var(--border);
+  box-shadow: inset 0 1px 0 var(--glass-highlight);
+  -webkit-backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-saturate));
+  backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-saturate));
+}
+
+/* ☰ — hidden on desktop, shown by the media query at the bottom */
+.header-menu-btn {
+  display: none;
+  width: var(--control-height);
+  height: var(--control-height);
+  flex: none;
+  border: 1px solid var(--glass-border);
+  border-radius: var(--radius-sm);
+  background: var(--glass-bg);
+  color: var(--text);
+  font-size: 1.1rem;
+  line-height: 1;
+  transition: border-color var(--transition), color var(--transition);
+}
+
+.header-menu-btn:hover {
+  border-color: var(--primary);
+  color: var(--primary-text);
+}
+
+/* The page name. margin-right: auto pushes the user block to the far right. */
+.header-title {
+  margin-right: auto;
+  font-size: var(--fs-lg);
+  font-weight: 650;
+  letter-spacing: -0.01em;
+  /* A long title on a narrow screen shortens instead of shoving the avatar off */
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* ===== The user block on the right ===== */
+.header-user {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex: none;
+}
+
+.header-theme-btn {
+  width: var(--control-height);
+  height: var(--control-height);
+  display: grid;
+  place-items: center;
+  border: 1px solid var(--glass-border);
+  border-radius: 50%;
+  background: var(--glass-bg);
+  color: var(--text);
+  font-size: 1rem;
+  transition: border-color var(--transition), background-color var(--transition), box-shadow var(--transition);
+}
+
+.header-theme-btn:hover {
+  border-color: var(--primary);
+  background: var(--surface-sunken);
+  box-shadow: 0 0 0 4px var(--primary-soft);
+}
+
+.header-profile-link {
+  display: flex;
+  align-items: center;
+  border-radius: 50%;
+}
+
+/* The avatar is the only thing in the header drawn in the accent colour, so it
+   reads as "you" rather than as one more button. */
+.header-avatar {
+  width: var(--control-height);
+  height: var(--control-height);
+  flex: none;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  /* Violet gradient + a faint ring of the same colour: small, but it is the
+     one personal thing in the header, so it gets the accent. */
+  background: var(--primary-gradient);
+  color: var(--on-primary);
+  font-size: var(--fs-sm);
+  font-weight: 700;
+  box-shadow: 0 0 0 1px var(--accent-rim);
+  transition: box-shadow var(--transition);
+}
+
+.header-profile-link:hover .header-avatar {
+  box-shadow: 0 0 0 4px var(--primary-soft), var(--accent-lift);
+}
+
+/* ===== Narrow screens =====
+   1024px is the breakpoint that matters for navigation: below it the sidebar
+   stops being a column of its own and turns into a drawer, so the button that
+   opens it has to appear. */
+@media (max-width: 1024px) {
+  .header {
+    padding: 0 16px;
+    gap: 12px;
+  }
+
+  .header-menu-btn {
+    display: block;
+  }
+}

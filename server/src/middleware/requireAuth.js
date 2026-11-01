@@ -1,4 +1,5 @@
 import User from '../models/User.js'
+import { isSupportedRole } from '../config/roles.js'
 import { ACCESS_COOKIE, readAccessToken } from '../utils/tokens.js'
 import { HttpError } from '../utils/HttpError.js'
 
@@ -17,6 +18,11 @@ export async function userFromAccessToken(req) {
   // not 15 minutes later when the token runs out.
   const user = await User.findById(payload.sub)
   if (!user || !user.isActive) throw new HttpError(401, 'Your session has ended. Please log in again.')
+
+  // Same reason the role is loaded fresh: a `viewer` whose role the app dropped in Phase 18
+  // may still be holding a 15-minute access token from before the upgrade. It dies here, at
+  // their very next request, rather than lingering as a session with no permissions.
+  if (!isSupportedRole(user.role)) throw new HttpError(401, 'Your session has ended. Please log in again.')
 
   return user
 }

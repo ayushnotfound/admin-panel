@@ -3,28 +3,42 @@ import assert from 'node:assert/strict'
 import { openTestDB, clearTestDB, closeTestDB, createUser, createProduct, loginAs } from './helpers.js'
 import Order from '../src/models/Order.js'
 import Discount from '../src/models/Discount.js'
+import Customer from '../src/models/Customer.js'
 
 // The PERMISSION MATRIX: every role × every protected endpoint.
 // It answers one question per cell: "is this role let through the door, or stopped with 403?"
 // If someone changes a permission by accident, a cell here turns red.
 //
-// Every case gets fresh things to act on: a *viewer* (the lowest rank, so the user rank rules
-// never get in the way), a product with stock, and a pending order. That way a 403 can only
-// come from the permission check itself.
+// Every case gets fresh things to act on: an *employee* (the lowest rank there is, so the
+// user rank rules never get in the way), a product with stock, and a pending order. That way
+// a 403 can only come from the permission check itself.
 
 before(openTestDB)
 beforeEach(clearTestDB)
 after(closeTestDB)
 
-const ALL = ['admin', 'manager', 'employee', 'viewer']
+const ALL = ['admin', 'manager', 'employee']
 const STAFF = ['admin', 'manager']
 const SELLERS = ['admin', 'manager', 'employee']
 let unique = 0
 
-async function makeTargets() {
-  const user = await createUser({ role: 'viewer' })
+async function makeTargets(actor) {
+  // A spare manager, so there is somebody to be the new employee's boss
+  const manager = await createUser({ role: 'manager', name: `Spare Manager ${++unique}` })
+  // The employee being acted ON. Since Phase 19 a manager may only manage THEIR OWN team, so
+  // when the actor is a manager the target has to be on it — otherwise every manager row in
+  // this matrix would fail on the team rule and tell us nothing about the permission.
+  const user = await createUser({
+    role: 'employee',
+    manager: actor.role === 'manager' ? actor._id : manager._id,
+  })
   const product = await createProduct({ stock: 100 })
   const discount = await Discount.create({ code: `MXD-${++unique}`, type: 'percent', value: 500 })
+  const customer = await Customer.create({
+    name: `Matrix Record ${++unique}`,
+    email: `matrix.record${unique}@test.com`,
+    createdBy: { id: user._id, name: user.name },
+  })
   const order = await Order.create({
     orderNumber: `ORD-${80000 + ++unique}`,
     customer: { name: 'Matrix Customer' },
@@ -33,7 +47,7 @@ async function makeTargets() {
     itemCount: 1,
     createdBy: { id: user._id, name: user.name },
   })
-  return { user, product, order, discount }
+  return { user, manager, product, order, discount, customer }
 }
 
 const endpoints = [
@@ -43,7 +57,15 @@ const endpoints = [
   {
     method: 'post',
     path: () => '/api/users',
-    body: () => ({ name: 'New Person', email: `new${++unique}@test.com`, role: 'viewer' }),
+    // A manager must NOT name a manager (their new employee joins their own team, and naming
+    // somebody else is a 403 by design); an admin must name one. So the body depends on the
+    // actor — which is why the builder gets it.
+    body: (t, actor) => ({
+      name: 'New Person',
+      email: `new${++unique}@test.com`,
+      role: 'employee',
+      managerId: actor.role === 'manager' ? undefined : t.manager.id,
+    }),
     allowed: STAFF,
   },
   { method: 'patch', path: (t) => `/api/users/${t.user.id}`, body: () => ({ name: 'Renamed' }), allowed: STAFF },
@@ -93,8 +115,23 @@ const endpoints = [
     expectWhenAllowed: 409,
   },
 
-  // Customers (built from orders, so the same permission as viewing orders)
+  // Customers: SEEING them is the same permission as viewing orders (the page shows the
+  // orders' own details, added up). Writing a RECORD down needs `manage_customers`, which
+  // employees have too — the person at the counter is the one who hears the new phone number.
   { method: 'get', path: () => '/api/customers', allowed: ALL },
+  {
+    method: 'post',
+    path: () => '/api/customers',
+    body: () => ({ name: 'Matrix Lead', email: `matrix.lead${++unique}@test.com` }),
+    allowed: SELLERS,
+  },
+  {
+    method: 'patch',
+    path: (t) => `/api/customers/${t.customer.id}`,
+    body: () => ({ company: 'Matrix Ltd' }),
+    allowed: SELLERS,
+  },
+  { method: 'delete', path: (t) => `/api/customers/${t.customer.id}`, allowed: SELLERS },
 
   // Dashboard
   { method: 'get', path: () => '/api/dashboard', allowed: ALL },
@@ -104,6 +141,9 @@ const endpoints = [
   { method: 'get', path: () => '/api/reports/orders.csv', allowed: STAFF },
   { method: 'get', path: () => '/api/reports/products.csv', allowed: STAFF },
   { method: 'get', path: () => '/api/reports/customers.csv', allowed: STAFF },
+  // The weekly report reads like the rest of Reports; its file leaves the building like the rest
+  { method: 'get', path: () => '/api/reports/weekly', allowed: ALL },
+  { method: 'get', path: () => '/api/reports/weekly.csv', allowed: STAFF },
 
   // Discount codes: managing them is for admins and managers; "would this code work?" is for
   // anyone who may take an order
@@ -125,6 +165,34 @@ const endpoints = [
   // Activity log
   { method: 'get', path: () => '/api/activity', allowed: ['admin'] },
 
+  // The notification bell. Open to everyone who can log in — on purpose: it has no
+  // permission of its own, and instead each KIND of item inside it is gated by the
+  // permission for the page it links to (notificationsController.js). These two rows are
+  // here so that stays a deliberate decision rather than something nobody noticed.
+  { method: 'get', path: () => '/api/notifications', allowed: ALL },
+  { method: 'post', path: () => '/api/notifications/seen', allowed: ALL },
+
+  // ----- Chat -----
+  // Everybody may chat: there is no `use_chat` permission, because a shop where some staff
+  // can't be messaged has a broken phone. What is gated by ROLE is starting a GROUP; and
+  // everything else about a conversation is gated by MEMBERSHIP, which this matrix can't
+  // ask about (a non-member gets 404, not 403 — see chat.test.js for those).
+  { method: 'get', path: () => '/api/chat/conversations', allowed: ALL },
+  { method: 'get', path: () => '/api/chat/users', allowed: ALL },
+  { method: 'get', path: () => '/api/chat/search?search=hello', allowed: ALL },
+  {
+    method: 'post',
+    path: () => '/api/chat/conversations/direct',
+    body: (t) => ({ userId: t.user.id }),
+    allowed: ALL,
+  },
+  {
+    method: 'post',
+    path: () => '/api/chat/conversations/group',
+    body: (t) => ({ name: `Matrix group ${++unique}`, memberIds: [t.user.id] }),
+    allowed: STAFF,
+  },
+
   // Shop details: everyone may read them (the invoice needs them), only admins may change them
   { method: 'get', path: () => '/api/settings', allowed: ALL },
   { method: 'patch', path: () => '/api/settings', body: () => ({ storeName: 'Matrix Store' }), allowed: ['admin'] },
@@ -133,9 +201,11 @@ const endpoints = [
 // The path with ":id" placeholders, for the test names
 const placeholders = {
   user: { id: ':id' },
+  manager: { id: ':managerId' },
   product: { id: ':id' },
   order: { id: ':id' },
   discount: { id: ':id', code: 'CODE' },
+  customer: { id: ':id' },
 }
 
 describe('permission matrix', () => {
@@ -145,11 +215,15 @@ describe('permission matrix', () => {
       const label = `${endpoint.method.toUpperCase()} ${endpoint.path(placeholders)} ${endpoint.label ?? ''}`.trim()
 
       it(`${label} — ${role} ${shouldPass ? 'is allowed' : 'gets 403'}`, async () => {
-        const agent = await loginAs(await createUser({ role }))
-        const targets = await makeTargets()
+        const actor = await createUser({ role })
+        const agent = await loginAs(actor)
+        // The actor is handed over because some rows depend on who is asking: a manager
+        // creating an employee gets their own team automatically, while an admin has to name
+        // one (Phase 19).
+        const targets = await makeTargets(actor)
 
         let req = agent[endpoint.method](endpoint.path(targets))
-        if (endpoint.body) req = req.send(endpoint.body(targets))
+        if (endpoint.body) req = req.send(endpoint.body(targets, actor))
         const res = await req
 
         if (shouldPass) {

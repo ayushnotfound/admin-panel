@@ -15,7 +15,7 @@
   padding: 10px 12px;
   border: 1px solid var(--border);
   border-radius: var(--radius);
-  background: var(--bg);
+  background: var(--surface-sunken);
 }
 
 .return-qty {

@@ -16,7 +16,9 @@
    auto-fit + minmax does this automatically, no media query needed! */
 .dashboard-stats {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+  /* The same 220px as the Reports page's cards, so the two pages break onto a
+     second row at the same window width. */
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
   gap: 16px;
 }
 
@@ -27,16 +29,8 @@
   gap: 16px;
 }
 
-.dashboard-chart-title {
-  font-size: 1rem;
-  font-weight: 600;
-}
-
-.dashboard-chart-subtitle {
-  font-size: 0.85rem;
-  color: var(--text-muted);
-  margin-bottom: 12px;
-}
+/* Card titles and their second lines are shared now: see .card-head,
+   .card-title and .card-subtitle in index.css. */
 
 /* "Latest orders" + "Running low", side by side on wide screens */
 .dashboard-lists {
@@ -46,17 +40,18 @@
   align-items: start;
 }
 
-/* Card title on the left, "All orders →" on the right */
+/* Card title on the left, "All orders →" on the right. .card-head already does
+   the row; this only pulls the two onto one baseline, because here the right
+   side is a link rather than a value. */
 .dashboard-list-header {
-  display: flex;
   align-items: baseline;
-  justify-content: space-between;
   margin-bottom: 8px;
 }
 
 .dashboard-link {
-  font-size: 0.85rem;
-  color: var(--primary);
+  font-size: var(--fs-sm);
+  font-weight: 500;
+  color: var(--primary-text);
 }
 
 .dashboard-link:hover {
@@ -75,7 +70,7 @@
   gap: 12px;
   padding: 10px 0;
   border-bottom: 1px solid var(--border);
-  font-size: 0.9rem;
+  font-size: var(--fs-base);
 }
 
 .dashboard-list li:last-child {
@@ -93,4 +88,20 @@
   color: var(--text-muted);
   font-size: 0.9rem;
   padding: 12px 0;
+}
+
+/* ----- A manager's team table (Phase 21) ----- */
+
+/* A little tighter than a full list page's table: this is a summary inside a card, and the
+   five columns should fit without a horizontal scrollbar on a laptop. */
+.dashboard-team th,
+.dashboard-team td {
+  padding: 8px 10px;
+}
+
+/* "today" / "6 days ago" is context, not a figure — so it stays quiet */
+.dashboard-team-seen {
+  color: var(--text-muted);
+  font-size: var(--fs-sm);
+  white-space: nowrap;
 }

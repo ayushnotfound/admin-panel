@@ -8,7 +8,10 @@ import Counter from '../models/Counter.js'
 import Activity from '../models/Activity.js'
 import StockMovement, { ADJUST_REASONS } from '../models/StockMovement.js'
 import Setting from '../models/Setting.js'
+import Customer from '../models/Customer.js'
 import Discount, { discountAmountCents } from '../models/Discount.js'
+import Conversation from '../models/Conversation.js'
+import Message from '../models/Message.js'
 import { hashPassword, generateTemporaryPassword } from '../utils/passwords.js'
 import { stockAdjustedChanges } from '../utils/stockMovements.js'
 import {
@@ -26,11 +29,15 @@ import {
   towns,
   orderNotes,
   returnReasons,
+  customerNotes,
+  companySuffixes,
+  leads,
 } from './data.js'
 
 // Fills the DEVELOPMENT database with starter data, so you can log in and see real numbers right away.
 //   npm run seed
-// ⚠️ It first DELETES all users, products, orders, stock movements and the activity log —
+// ⚠️ It first DELETES all users, products, orders, customer records, stock movements and the
+// activity log —
 // think of it as "reset to factory settings".
 
 if (env.isProduction) {
@@ -65,7 +72,7 @@ await connectDB(env.mongodbUri)
 console.log(`Seeding database "${mongoose.connection.name}"…`)
 
 // Make sure the unique indexes exist before inserting (on a brand-new database they may not yet)
-await Promise.all([User.init(), Product.init(), Order.init()])
+await Promise.all([User.init(), Product.init(), Order.init(), Customer.init()])
 await Promise.all([
   User.deleteMany({}),
   Product.deleteMany({}),
@@ -74,7 +81,13 @@ await Promise.all([
   Activity.deleteMany({}),
   StockMovement.deleteMany({}),
   Setting.deleteMany({}),
+  Customer.deleteMany({}),
   Discount.deleteMany({}),
+  // The chat goes too. Its conversations and messages point at users by id, and this script
+  // is about to delete every user and make new ones — leaving them behind would mean a
+  // conversation list full of chats with people who no longer exist.
+  Conversation.deleteMany({}),
+  Message.deleteMany({}),
 ])
 
 // ===== 0. The shop's own details (printed on invoices) and its discount codes =====
@@ -129,6 +142,35 @@ for (const [index, [name, role, monthsAgo, lastLoginDaysAgo, isActive]] of extra
   })
 }
 const users = await User.insertMany(userDocs)
+
+// ===== 1b. The teams (Phase 19) =====
+// admin → managers → employees. Every employee gets exactly one manager; managers and admins
+// get none (they report to the admin, which is not a field).
+//
+// Shared out ROUND-ROBIN in a fixed order, which matters for two reasons: it keeps the teams
+// within the 5–7 people the phase asks for without anybody doing arithmetic, and it is
+// deterministic — Ella is always first in the list and Max is always first among the
+// managers, so "Ella reports to Max" is something a test can rely on rather than hope for.
+const managers = users.filter((user) => user.role === 'manager')
+const employees = users.filter((user) => user.role === 'employee')
+
+const teamOf = new Map()
+employees.forEach((employee, index) => {
+  const manager = managers[index % managers.length]
+  teamOf.set(String(employee._id), manager)
+})
+
+await User.bulkWrite(
+  employees.map((employee) => ({
+    updateOne: {
+      filter: { _id: employee._id },
+      update: { $set: { manager: teamOf.get(String(employee._id))._id } },
+    },
+  })),
+)
+// Keep the in-memory copies in step with the database, so the log entries below (and
+// anything else in this script) see the same shop the API will.
+for (const employee of employees) employee.manager = teamOf.get(String(employee._id))._id
 
 // "Who did it", as orders, stock movements and the activity log store it
 const person = (user) => ({ id: user._id, name: user.name })
@@ -457,6 +499,58 @@ await Counter.create({ _id: 'order', seq: orderDocs.length })
 await StockMovement.insertMany(movementDocs)
 await Discount.insertMany(discountDocs) // with the number of times each code ended up being used
 
+// ===== 4b. Customer records and leads (Phase 20) =====
+// Only SOME shoppers get a record, because that's the honest picture: a record is something a
+// colleague sat down and wrote, not something the till produces. Everybody else stays exactly as
+// they were before this phase — worked out from their orders alone. The regulars all have one
+// (you notice the people who keep coming back), plus every third other shopper with an email.
+const firstOrderByEmail = new Map()
+for (const order of orderDocs) {
+  if (!order.customer.email) continue // walk-ins belong to nobody
+  const earlier = firstOrderByEmail.get(order.customer.email)
+  if (!earlier || order.createdAt < earlier.createdAt) {
+    firstOrderByEmail.set(order.customer.email, { createdAt: order.createdAt, by: order.createdBy })
+  }
+}
+
+const customerDocs = []
+const shoppers = customers.filter((shopper) => firstOrderByEmail.has(shopper.email))
+shoppers.forEach((shopper, index) => {
+  if (!regulars.includes(shopper) && index % 3 !== 0) return
+  const surname = shopper.name.split(' ')[1]
+  const firstOrder = firstOrderByEmail.get(shopper.email)
+  customerDocs.push({
+    name: shopper.name,
+    email: shopper.email,
+    phone: shopper.phone,
+    // About a quarter of them are buying for a little business of their own
+    company: random() < 0.25 ? `${surname} ${pick(companySuffixes)}` : '',
+    address: shopper.address,
+    source: pick(['walk_in', 'referral', 'website', 'phone']),
+    notes: random() < 0.4 ? pick(customerNotes) : '',
+    // Written down a day or two after they first bought something, by whoever served them
+    createdBy: { id: firstOrder.by.id, name: firstOrder.by.name },
+    createdAt: new Date(firstOrder.createdAt.getTime() + randomInt(1, 2) * DAY + randomInt(1, 7) * HOUR),
+  })
+})
+
+// ...and the leads: a record and nothing else, because they haven't bought anything yet.
+// They are what the Customers page calls a lead — `orderCount` of zero, worked out, never stored.
+for (const [name, email, phone, company, source, note, days] of leads) {
+  customerDocs.push({
+    name,
+    email,
+    phone,
+    company,
+    address: {}, // we don't know where to send anything yet
+    source,
+    notes: note,
+    createdBy: person(pick(staff)),
+    createdAt: daysAgo(days),
+  })
+}
+const customerRecords = await Customer.insertMany(customerDocs)
+
 // ===== 5. Activity log =====
 // The entries the API would have written if all of the above had been done by hand
 // (same shapes as utils/activity.js writes — see API.md, section 11).
@@ -548,6 +642,21 @@ for (const discount of discountDocs) {
   })
 }
 
+// Every customer record somebody wrote down (the leads among them)
+for (const record of customerRecords) {
+  activityDocs.push({
+    area: 'customers',
+    action: 'customer.created',
+    actor: copyOf(record.createdBy),
+    target: { id: record._id, label: record.name },
+    changes: [
+      { field: 'email', from: null, to: record.email },
+      { field: 'source', from: null, to: record.source },
+    ],
+    createdAt: record.createdAt,
+  })
+}
+
 // Every return
 for (const order of orders) {
   let refundedSoFar = 0
@@ -591,16 +700,27 @@ console.log(
   `✅ Created ${users.length} users, ${productDocs.length} products and ${orderDocs.length} orders ` +
     `(from ${customersWhoOrdered} customers with an email, plus walk-ins), ` +
     `${movementDocs.length} stock movements, ${returnCount} returns, ` +
-    `${discountDocs.length} discount codes (used on ${discountedOrders} orders) ` +
+    `${discountDocs.length} discount codes (used on ${discountedOrders} orders), ` +
+    `${customerRecords.length} customer records (${leads.length} of them leads with no orders yet) ` +
     `and ${activityDocs.length} activity log entries.`,
+)
+console.log(
+  `Teams: ${managers.map((m) => `${m.name} (${employees.filter((e) => String(e.manager) === String(m._id)).length})`).join(', ')}`,
 )
 console.log('Log in with one of these starter accounts:')
 console.table(
-  starterAccounts.map(({ role, email, password, mustChangePassword }) => ({
+  starterAccounts.map(({ role, email, password, mustChangePassword, isActive }) => ({
     role,
     email,
     password,
-    note: mustChangePassword ? 'must choose a new password at first login' : '',
+    // Vic is in the list but is NOT a way in: he is a retired `viewer` (Phase 18), seeded
+    // deactivated. Printing him without saying so would be an invitation to try a login
+    // that is designed to fail.
+    note: isActive === false
+      ? 'retired role — kept for history, cannot log in'
+      : mustChangePassword
+        ? 'must choose a new password at first login'
+        : '',
   })),
 )
 

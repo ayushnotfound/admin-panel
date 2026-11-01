@@ -14,9 +14,8 @@ describe('the roles table', () => {
   // The exact table from API.md, section 2. If someone changes roles.js by accident, this fails.
   const expected = {
     admin: Object.keys(PERMISSIONS),
-    manager: ['view_reports', 'view_products', 'manage_products', 'adjust_stock', 'view_orders', 'create_orders', 'update_orders', 'cancel_orders', 'manage_returns', 'manage_discounts', 'export_data', 'view_users', 'manage_users'],
-    employee: ['view_reports', 'view_products', 'adjust_stock', 'view_orders', 'create_orders', 'update_orders'],
-    viewer: ['view_reports', 'view_products', 'view_orders'],
+    manager: ['view_reports', 'view_products', 'manage_products', 'adjust_stock', 'view_orders', 'create_orders', 'update_orders', 'cancel_orders', 'manage_returns', 'manage_customers', 'manage_discounts', 'export_data', 'view_users', 'manage_users', 'create_chat_groups'],
+    employee: ['view_reports', 'view_products', 'adjust_stock', 'view_orders', 'create_orders', 'update_orders', 'manage_customers'],
   }
 
   for (const role of ROLES) {
@@ -26,9 +25,10 @@ describe('the roles table', () => {
   }
 
   it('lets admins hand out every role, managers only lower ones, others none', () => {
-    assert.deepEqual(assignableRolesFor('admin'), ['admin', 'manager', 'employee', 'viewer'])
-    assert.deepEqual(assignableRolesFor('manager'), ['employee', 'viewer'])
+    assert.deepEqual(assignableRolesFor('admin'), ['admin', 'manager', 'employee'])
+    assert.deepEqual(assignableRolesFor('manager'), ['employee'])
     assert.deepEqual(assignableRolesFor('employee'), [])
+    // The retired role is in nobody's list, so it can never be handed back out
     assert.deepEqual(assignableRolesFor('viewer'), [])
   })
 
@@ -42,7 +42,7 @@ describe('GET /api/roles', () => {
     await request(app).get('/api/roles').expect(401)
   })
 
-  for (const role of ['manager', 'employee', 'viewer']) {
+  for (const role of ['manager', 'employee']) {
     it(`is forbidden for ${role}s`, async () => {
       const agent = await loginAs(await createUser({ role }))
       await agent.get('/api/roles').expect(403)
@@ -53,9 +53,10 @@ describe('GET /api/roles', () => {
     const agent = await loginAs(await createUser({ role: 'admin' }))
     const res = await agent.get('/api/roles').expect(200)
 
-    assert.deepEqual(res.body.roles, ['admin', 'manager', 'employee', 'viewer'])
+    assert.deepEqual(res.body.roles, ['admin', 'manager', 'employee'])
     assert.equal(res.body.permissions.length, Object.keys(PERMISSIONS).length)
     assert.deepEqual(res.body.permissions[0], { key: 'view_reports', label: 'View dashboard & reports' })
-    assert.deepEqual(res.body.rolePermissions.viewer, ['view_reports', 'view_products', 'view_orders'])
+    // ...and nothing at all for the role that was removed
+    assert.equal(res.body.rolePermissions.viewer, undefined)
   })
 })

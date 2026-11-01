@@ -13,12 +13,5 @@
 .order-edit-locked {
   padding: 10px 12px;
   border-radius: var(--radius);
-  background: var(--bg);
-}
-
-/* The note box: a textarea needs its own height and must not be dragged wider than the pop-up */
-.field textarea.input {
-  resize: vertical;
-  min-height: 72px;
-  font-family: inherit;
+  background: var(--surface-sunken);
 }

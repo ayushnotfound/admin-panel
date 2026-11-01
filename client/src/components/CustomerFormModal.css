@@ -1,0 +1,17 @@
+/* The "Add / Edit customer" pop-up (CustomerFormModal.jsx) */
+
+/* The small heading above the address fields */
+.customer-form-heading {
+  font-size: var(--fs-xs);
+  font-weight: 600;
+  color: var(--text-muted);
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+}
+
+/* Why there is no email field when editing: it is the record's link to the orders */
+.customer-form-email {
+  padding: 10px 12px;
+  border-radius: var(--radius);
+  background: var(--surface-sunken);
+}

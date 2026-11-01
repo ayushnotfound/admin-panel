@@ -3,24 +3,40 @@ import Modal from './Modal'
 import Pagination from './Pagination'
 import OrderStatusBadge from './OrderStatusBadge'
 import OrderDetailsModal from './OrderDetailsModal'
+import CustomerFormModal from './CustomerFormModal'
+import { useAuth } from '../context/AuthContext'
 import { usePagedList } from '../hooks/usePagedList'
 import { getOrders } from '../api/orders'
-import { getCustomers } from '../api/customers'
+import { getCustomers, deleteCustomer } from '../api/customers'
 import { formatMoney } from '../utils/money'
+import { addressLines, hasAddress } from '../utils/address'
+import { customerSourceLabels, describeCustomer } from '../utils/customers'
 import './CustomerDetailsModal.css'
 
 const PAGE_SIZE = 5
 
-const formatDate = (iso) => new Intl.DateTimeFormat(undefined, { dateStyle: 'medium' }).format(new Date(iso))
+const formatDate = (iso) => (iso ? new Intl.DateTimeFormat(undefined, { dateStyle: 'medium' }).format(new Date(iso)) : '—')
 
-// One customer: their totals and their orders, newest first.
-// "View" on an order opens the usual order pop-up ON TOP of this one; closing it brings you back here.
-// Props: customer (a row from the Customers list), onChanged() — one of their orders changed, onClose()
+// One customer: what we know about them, their totals, and their orders (newest first).
+//
+// The top half is the RECORD — company, address, how we met them, notes — which only exists if
+// somebody wrote it down. The bottom half is the orders, which are added up by the server and
+// can't be edited here: an order is a receipt. A LEAD has the top half and nothing else.
+//
+// "View" on an order opens the usual order pop-up ON TOP of this one; closing it brings you back.
+// Props: customer (a row from the Customers list), onChanged() — something changed, onClose()
 function CustomerDetailsModal({ customer: initialCustomer, onChanged, onClose }) {
-  // Starts as the row we were given; replaced by fresh totals after an order changes
+  const { can } = useAuth()
+
+  // Starts as the row we were given; replaced by fresh numbers after anything changes
   const [customer, setCustomer] = useState(initialCustomer)
   const [page, setPage] = useState(1)
   const [openOrder, setOpenOrder] = useState(null)
+  const [isEditing, setIsEditing] = useState(false)
+  const [actionError, setActionError] = useState('')
+  const [isDeleting, setIsDeleting] = useState(false)
+
+  const record = customer.record
 
   // The same hook as the list pages: this customer's orders, one page at a time
   const { data, isLoading, error, reload } = usePagedList(getOrders, {
@@ -31,27 +47,124 @@ function CustomerDetailsModal({ customer: initialCustomer, onChanged, onClose })
     limit: PAGE_SIZE,
   })
 
+  // Ask the server for this one customer again — both halves, freshly put together
+  const refreshCustomer = () =>
+    getCustomers({ email: customer.email })
+      .then((result) => {
+        if (result.items[0]) setCustomer(result.items[0])
+      })
+      .catch(() => {}) // not essential: it's fresh again the next time this pop-up opens
+
   // An order was changed in the pop-up on top (e.g. cancelled). Now three things are out of date:
   // the order's row here, this customer's totals ("spent"), and the Customers list behind us.
   const handleOrderChanged = () => {
     reload()
     onChanged()
-    getCustomers({ email: customer.email })
-      .then((result) => {
-        if (result.items[0]) setCustomer(result.items[0])
-      })
-      .catch(() => {}) // not essential: the totals are fresh again the next time this pop-up opens
+    refreshCustomer()
+  }
+
+  // The record was added or edited. The orders didn't move, so only the record half is stale.
+  const handleRecordSaved = () => {
+    onChanged()
+    refreshCustomer()
+  }
+
+  const handleDelete = async () => {
+    const ok = window.confirm(
+      `Delete the record for ${record.name}?\n\n` +
+        (customer.orderCount > 0
+          ? "Their orders are not touched — they stay on this page, built from their orders, exactly as before anybody wrote a record.\n\nWhat is lost is the company, address, notes and how you met them."
+          : "They haven't ordered anything, so this removes them from the page completely."),
+    )
+    if (!ok) return
+
+    setActionError('')
+    setIsDeleting(true)
+    try {
+      await deleteCustomer(record.id)
+      onChanged()
+      onClose() // the row behind us has changed shape (or gone) — start again from the list
+    } catch (err) {
+      setActionError(`Couldn't delete the record: ${err.message}`)
+      setIsDeleting(false)
+    }
   }
 
   return (
-    // Two pop-ups side by side, not one inside the other: the order pop-up is a separate <dialog>
-    // that the browser puts on top. Nested inside, its events (click, close) would also reach this one.
+    // Pop-ups side by side, not one inside the other: each is a separate <dialog> that the
+    // browser puts on top. Nested inside, their events (click, close) would also reach this one.
     <>
       <Modal title={customer.name} onClose={onClose} wide>
         <p className="customer-contact">
+          {describeCustomer(customer)}
+          {' · '}
           {customer.email}
           {customer.phone && ` · ${customer.phone}`}
         </p>
+
+        <section className="customer-record">
+          <div className="card-head">
+            <h3 className="customer-heading">What we know</h3>
+            {can('manage_customers') &&
+              (record ? (
+                <div className="row-actions">
+                  <button className="btn btn-small" onClick={() => setIsEditing(true)}>
+                    Edit
+                  </button>
+                  <button className="btn btn-small btn-danger" onClick={handleDelete} disabled={isDeleting}>
+                    {isDeleting ? 'Deleting…' : 'Delete record'}
+                  </button>
+                </div>
+              ) : (
+                <button className="btn btn-small" onClick={() => setIsEditing(true)}>
+                  Add record
+                </button>
+              ))}
+          </div>
+
+          {record ? (
+            <dl className="customer-record-fields">
+              <div>
+                <dt>Company</dt>
+                <dd>{record.company || '—'}</dd>
+              </div>
+              <div>
+                <dt>How we met</dt>
+                <dd>{customerSourceLabels[record.source] ?? record.source}</dd>
+              </div>
+              <div>
+                <dt>Address</dt>
+                <dd>
+                  {hasAddress(record.address) ? (
+                    addressLines(record.address).map((line) => <span key={line}>{line}</span>)
+                  ) : (
+                    '—'
+                  )}
+                </dd>
+              </div>
+              <div>
+                <dt>Notes</dt>
+                <dd>{record.notes || '—'}</dd>
+              </div>
+              <div className="customer-record-added">
+                <dt>Written down</dt>
+                <dd>
+                  {formatDate(record.createdAt)} by {record.createdBy?.name ?? 'somebody'}
+                </dd>
+              </div>
+            </dl>
+          ) : (
+            <p className="field-hint">
+              Nobody has written anything down about this customer yet — everything below comes from their orders.
+            </p>
+          )}
+        </section>
+
+        {actionError && (
+          <p className="alert alert-error" role="alert">
+            {actionError}
+          </p>
+        )}
 
         {/* <dl> = a list of "term → value" pairs, which is exactly what these are */}
         <dl className="customer-stats">
@@ -61,7 +174,9 @@ function CustomerDetailsModal({ customer: initialCustomer, onChanged, onClose })
           </div>
           <div>
             <dt>Spent</dt>
-            <dd title="Cancelled orders are not included">{formatMoney(customer.spentCents)}</dd>
+            <dd title="Cancelled orders are not included">
+              {customer.orderCount > 0 ? formatMoney(customer.spentCents) : '—'}
+            </dd>
           </div>
           <div>
             <dt>Customer since</dt>
@@ -86,7 +201,13 @@ function CustomerDetailsModal({ customer: initialCustomer, onChanged, onClose })
             </div>
           )}
 
-          {data && (
+          {data && data.total === 0 && (
+            <p className="field-hint">
+              No orders yet. {customer.status === 'lead' && 'They become a customer with their first one.'}
+            </p>
+          )}
+
+          {data && data.total > 0 && (
             <>
               <div className={isLoading ? 'table-wrapper list-busy' : 'table-wrapper'} aria-busy={isLoading}>
                 <table className="table customer-orders">
@@ -148,6 +269,18 @@ function CustomerDetailsModal({ customer: initialCustomer, onChanged, onClose })
           order={openOrder}
           onChanged={handleOrderChanged}
           onClose={() => setOpenOrder(null)}
+        />
+      )}
+
+      {isEditing && (
+        <CustomerFormModal
+          record={record}
+          // Adding a record for somebody who already has orders: the email is theirs and fixed,
+          // because that email is the only thing that joins the two halves together.
+          knownEmail={customer.email}
+          knownName={customer.name}
+          onSaved={handleRecordSaved}
+          onClose={() => setIsEditing(false)}
         />
       )}
     </>

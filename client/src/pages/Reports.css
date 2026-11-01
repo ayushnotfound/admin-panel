@@ -1,5 +1,5 @@
 /* The Reports page (Reports.jsx). The cards, tables and date inputs come from index.css;
-   this file only arranges them. */
+   this file only arranges them and adds the few things only this page has. */
 
 .reports {
   display: flex;
@@ -7,7 +7,28 @@
   gap: 20px;
 }
 
-/* Dates and quick buttons at the top (the same shape as a list page's toolbar) */
+/* ===== The period picker at the top =====
+   The dates are the control the whole page hangs off, so its card is a touch
+   more prominent than the ones below it: the violet line down the left edge is
+   there to say "this is the thing you change". */
+.reports-range {
+  position: relative;
+  overflow: hidden;
+}
+
+.reports-range::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  top: 0;
+  bottom: 0;
+  width: 3px;
+  /* Brightest at the top, fading to nothing at the bottom — the same
+     top-left light source as every other lit edge in the app. */
+  background: linear-gradient(180deg, var(--primary-bright), transparent);
+}
+
+/* Dates and quick buttons (the same shape as a list page's toolbar) */
 .reports-toolbar {
   display: flex;
   flex-wrap: wrap;
@@ -16,36 +37,83 @@
   gap: 16px;
 }
 
-/* The four big numbers */
-.reports-stats {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
-  gap: 20px;
-}
-
-/* Sold / Refunded / Kept, in a row */
-.reports-money {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
-  gap: 16px;
-}
-
-.reports-money div {
+/* The four quick buttons are one control, so they sit closer to each other
+   than to the From/To boxes — a 4px gap inside the group against the toolbar's
+   8px between groups is enough for the eye to read them as a set. */
+.reports-presets {
   display: flex;
-  flex-direction: column;
+  flex-wrap: wrap;
   gap: 4px;
 }
 
-.reports-money strong {
-  font-size: 1.3rem;
-  font-variant-numeric: tabular-nums;
+/* The four big numbers. 220px is the narrowest a card can be before "Average
+   order" starts wrapping, so that is the number auto-fit breaks the row at. */
+.reports-stats {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: 16px;
+}
+
+/* ===== Sold / Refunded / Kept / returns =====
+   A description list: each figure is a label and the value that answers it,
+   which is exactly what <dl> means. The dividing lines between them do the
+   work a heavier border or a box would otherwise have to. */
+.reports-money {
+  display: grid;
+  /* Four fixed columns rather than auto-fit: the dividing lines have to know
+     which item starts a row (that one gets no line in front of it), and
+     auto-fit decides that at render time, where the CSS can't follow. */
+  grid-template-columns: repeat(4, 1fr);
+  gap: 0;
+}
+
+@media (max-width: 900px) {
+  .reports-money {
+    grid-template-columns: 1fr 1fr;
+    row-gap: 14px;
+  }
+
+  /* Two per row → the first of each PAIR is the one without a line */
+  .reports-money-item:nth-child(odd) {
+    padding-left: 0;
+    border-left: none;
+  }
+}
+
+.reports-money-item {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 2px 18px;
+  border-left: 1px solid var(--border);
+}
+
+/* No line in front of the first one in the row */
+.reports-money-item:first-child {
+  padding-left: 0;
+  border-left: none;
 }
 
 .reports-money-label {
-  font-size: 0.8rem;
+  font-size: var(--fs-xs);
+  font-weight: 600;
   text-transform: uppercase;
-  letter-spacing: 0.05em;
+  letter-spacing: 0.06em;
   color: var(--text-muted);
+}
+
+.reports-money-value {
+  font-size: var(--fs-xl);
+  font-weight: 650;
+  line-height: 1.2;
+  letter-spacing: -0.01em;
+  font-variant-numeric: tabular-nums;
+}
+
+/* "Kept" is the figure the other two lead to, so it is the one in the accent
+   colour — the only coloured number in the row apart from the refund. */
+.reports-money-item.is-total .reports-money-value {
+  color: var(--primary-text);
 }
 
 /* Money that went back to customers */
@@ -53,17 +121,101 @@
   color: var(--danger);
 }
 
-/* Two cards side by side on a wide screen, stacked on a narrow one */
+/* The running total shown next to a chart's title */
+.reports-chart-total {
+  font-size: var(--fs-lg);
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+/* Two cards side by side on a wide screen, stacked on a narrow one.
+   min() keeps the card from demanding 340px it hasn't got on a phone. */
 .reports-columns {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(340px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 340px), 1fr));
   gap: 20px;
   align-items: start;
 }
 
-.reports-heading {
-  font-size: 1rem;
-  margin-bottom: 12px;
+/* ===== Top products: the rank column ===== */
+.reports-rank-col {
+  width: 1%; /* "as narrow as its contents" — the other columns take the rest */
+  white-space: nowrap;
+}
+
+.reports-rank {
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  background: var(--surface-sunken);
+  color: var(--text-muted);
+  font-size: var(--fs-xs);
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Only the best seller is marked. A medal on every row marks nothing. */
+.reports-rank.is-first {
+  background: var(--primary-gradient);
+  color: var(--on-primary);
+  box-shadow: var(--accent-lift);
+}
+
+/* A long product name is allowed to wrap here instead of stretching the table
+   sideways (the shared .table keeps cells on one line by default). */
+.reports-product-name {
+  display: block;
+  max-width: 240px;
+  white-space: normal;
+}
+
+/* The thin bar under a product name: how it did against the best seller.
+   --share is set per row in Reports.jsx from the table's own revenue figures. */
+.reports-share-bar {
+  display: block;
+  width: var(--share, 0%);
+  height: 3px;
+  margin-top: 6px;
+  min-width: 2px;
+  border-radius: 2px;
+  background: linear-gradient(90deg, var(--primary-bright), var(--primary-soft));
+}
+
+/* ===== By category: the share column ===== */
+.reports-share-col {
+  width: 136px;
+}
+
+.reports-share {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+.reports-share-track {
+  flex: 1;
+  height: 6px;
+  min-width: 40px;
+  border-radius: var(--radius-pill);
+  background: var(--surface-sunken);
+  overflow: hidden;
+}
+
+.reports-share-fill {
+  display: block;
+  height: 100%;
+  border-radius: var(--radius-pill);
+  background: var(--primary-gradient);
+}
+
+.reports-share-text {
+  font-variant-numeric: tabular-nums;
+  min-width: 44px;
+  text-align: right;
 }
 
 /* The download buttons */
@@ -71,5 +223,48 @@
   display: flex;
   flex-wrap: wrap;
   gap: 10px;
-  margin-top: 12px;
+}
+
+/* ===== Phones =====
+   The toolbar stops being "title on the left, controls on the right" and
+   becomes one column, because side by side neither half gets enough room. */
+@media (max-width: 700px) {
+  .reports-toolbar {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .reports-presets {
+    /* Each button takes an equal share of the row and wraps onto a second line
+       rather than shrinking its text away. */
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 6px;
+  }
+
+  .reports-money-item {
+    padding: 10px 0;
+    border-left: none;
+    border-top: 1px solid var(--border);
+  }
+
+  /* Stacked, the dividing lines run across instead of down — so the first item
+     is the one with no line, the same as in a row. */
+  .reports-money-item:first-child {
+    border-top: none;
+    padding-top: 2px;
+  }
+
+  .reports-share-col {
+    width: auto;
+  }
+
+  /* No room for a bar AND a percentage, so the number alone stays */
+  .reports-share-track {
+    display: none;
+  }
+
+  .reports-product-name {
+    max-width: 180px;
+  }
 }

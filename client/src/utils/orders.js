@@ -9,20 +9,9 @@ export const paymentMethodLabels = {
   online: 'Online payment',
 }
 
-// An empty address for a new form: all five parts, so React inputs always have a value
-export const emptyAddress = { line1: '', line2: '', city: '', postcode: '', country: '' }
-
-// Was anything filled in at all? A sale at the counter has no address.
-export const hasAddress = (address) => Object.values(address ?? {}).some(Boolean)
-
-// The parts that were filled in, as lines for the screen:
-//   { line1: '12 Main St', city: 'Bristol', postcode: 'BS1 4ST' } → ['12 Main St', 'Bristol BS1 4ST']
-// City and postcode share a line, the way an envelope is written.
-export function addressLines(address) {
-  if (!address) return []
-  const cityLine = [address.city, address.postcode].filter(Boolean).join(' ')
-  return [address.line1, address.line2, cityLine, address.country].filter(Boolean)
-}
+// The address helpers (emptyAddress, hasAddress, addressLines) moved to utils/address.js in
+// Phase 20: a customer record carries the very same five parts, so the shape belongs to
+// neither of the two on its own.
 
 // ----- Returns and refunds -----
 // Why something came back. The keys are exactly the server's RETURN_REASONS (models/Order.js);

@@ -1,54 +1,282 @@
 /* ===== Design tokens (CSS variables) =====
-   All colors and sizes live here in one place.
-   Components use var(--name) instead of hard-coded values,
-   so in Step 3 we can switch to dark mode by changing only these. */
-:root {
-  --bg: #f3f4f6;            /* page background */
-  --surface: #ffffff;       /* cards, sidebar, top bar */
-  --text: #1f2937;          /* main text */
-  --text-muted: #6b7280;    /* secondary text */
-  --border: #e5e7eb;
-  --primary: #4f46e5;       /* brand color (buttons, active link) */
-  --primary-soft: #eef2ff;  /* light version of the brand color */
-  --on-primary: #ffffff;    /* text on top of the brand color */
-  --chart: #4f46e5;         /* bars & lines in charts */
-  --success: #15803d;       /* "went up" / Active */
-  --success-soft: #dcfce7;
-  --danger: #b91c1c;        /* "went down" / Delete / errors */
-  --danger-soft: #fee2e2;
-  --warning: #b45309;       /* "pending" / "low stock" */
-  --warning-soft: #fef3c7;
+   Every colour, size and shadow in the app is named here, once. Components
+   write var(--name) instead of a hex code, which is what makes a whole new
+   look — like the black-and-purple one below — a change to this one file
+   rather than a hunt through forty others.
 
-  --sidebar-width: 240px;
-  --topbar-height: 64px;
-  --radius: 12px;
-  --shadow: 0 1px 3px rgba(0, 0, 0, 0.08);
+   There are two themes. :root is the light one; the [data-theme='dark'] block
+   further down redefines the same names for the dark one, which is the app's
+   main look: near-black surfaces with violet accents. */
+:root {
+  /* ----- Light theme -----
+     A quiet, slightly violet-tinted light mode. It keeps the SAME accent
+     family as the dark theme (violet), just a deeper shade of it, because a
+     pale violet on a white page is barely there. */
+  --bg: #f6f5fa;               /* page background */
+  --surface: #ffffff;          /* the solid colour the glass tokens fall back to */
+  --surface-elevated: #ffffff; /* a panel that sits above a card (menus, popovers) */
+  --text: #1b1726;             /* main text */
+  --text-muted: #6b6880;       /* secondary text */
+  --text-subtle: #8e8ba3;      /* captions, the quietest text there is */
+  --border: rgba(124, 58, 237, 0.16);
+  --primary: #7c3aed;          /* brand colour (buttons, active link) */
+  --primary-bright: #8b5cf6;   /* the lighter violet, for gradients and hovers */
+  --primary-soft: rgba(124, 58, 237, 0.1); /* the faint wash behind an active link */
+  /* Violet used as TEXT needs a different shade from violet used as a surface.
+     On a white page the text version has to be darker; on a near-black one
+     (see the dark block) it has to be much lighter. Same role, opposite
+     directions — which is exactly why it is a token of its own. */
+  --primary-text: #6d28d9;
+  --on-primary: #ffffff;       /* text on top of the brand colour */
+  /* Filled buttons use a gradient rather than one flat violet: the darker end
+     is what keeps white text above the 4.5:1 contrast ratio. */
+  --primary-gradient: linear-gradient(135deg, #7c3aed, #6d28d9);
+  --chart: #7c3aed;            /* bars & lines in charts */
+  --chart-2: #a855f7;          /* the lighter end of a bar's gradient */
+  --success: #0e9f6e;          /* "went up" / Active */
+  --success-soft: rgba(14, 159, 110, 0.12);
+  --danger: #e11d48;           /* "went down" / Delete / errors */
+  --danger-soft: rgba(225, 29, 72, 0.1);
+  --warning: #b45309;          /* "pending" / "low stock" */
+  --warning-soft: rgba(180, 83, 9, 0.12);
+
+  /* The rail down the left. It is its own token because it is the one surface
+     that is deliberately darker than everything else in dark mode. */
+  --sidebar-bg: #ffffff;
+
+  /* ----- Liquid glass -----
+     A glass panel is three things at once: a see-through fill, a blur of
+     whatever sits behind it, and a bright edge where the light catches.
+     Think of a frosted bathroom window — you see shapes and colours through
+     it, but not detail.
+
+     --glass-bg is kept fairly solid ON PURPOSE. The more see-through a panel
+     is, the harder its text is to read, and the text has to stay readable
+     over the brightest AND the darkest part of what is behind it. */
+  --glass-bg: rgba(255, 255, 255, 0.72);       /* panels that hold text (cards, modals) */
+  --glass-bg-weak: rgba(255, 255, 255, 0.62);  /* the header, floating over the page */
+  --glass-border: rgba(124, 58, 237, 0.16);    /* the rim around a panel */
+  --glass-highlight: rgba(255, 255, 255, 0.9); /* the bright line along the top edge */
+  --glass-shadow: 0 8px 32px rgba(49, 26, 94, 0.1);
+  --glass-blur: 16px;                          /* how frosted the glass is (8-20px works best) */
+  --glass-saturate: 160%;                      /* colours behind the glass get a little richer */
+
+  /* Some things must NEVER be see-through, even here: the ring around a chart
+     dot, the chart tooltip's text, the knob on a switch. A translucent ring
+     around a dot stops separating it from the line behind it. */
+  --surface-solid: #ffffff;
+
+  /* A "sunken" panel INSIDE a card (an address box, a preview strip). It has
+     to be a semi-transparent wash, not a solid colour — a solid patch inside
+     glass looks like a sticker stuck on the window. */
+  --surface-sunken: rgba(124, 58, 237, 0.06);
+
+  /* The background of a card singled out for attention (one stat card, never
+     all four). A gradient so faint you read it as "lit from one corner"
+     rather than as a second colour. */
+  --card-accent: linear-gradient(145deg, rgba(124, 58, 237, 0.08), rgba(255, 255, 255, 0));
+  /* The violet halo around that card: a tight ring plus a wide soft spill. */
+  --glow: 0 0 0 1px rgba(124, 58, 237, 0.18), 0 14px 36px rgba(124, 58, 237, 0.14);
+
+  /* ----- The four accent effects -----
+     Named here so no component file has to spell out a violet rgba() of its
+     own: that is how a palette ends up with eleven slightly different purples.
+       --accent-rim   a violet border, for hover states
+       --accent-lift  the soft spill under something lit (a filled button, the
+                      logo tile) — it is what makes it look raised
+       --chart-bloom  the glow along a chart's line and its hovered bar; it is a
+                      `filter`, so it is used as filter: var(--chart-bloom)
+       --nav-active   the fill behind the current page in the rail */
+  /* The dimmed layer behind an open drawer or pop-up */
+  --scrim: rgba(27, 23, 38, 0.5);
+  --accent-rim: rgba(124, 58, 237, 0.34);
+  --accent-lift: 0 6px 18px rgba(124, 58, 237, 0.22);
+  --chart-bloom: drop-shadow(0 2px 8px rgba(124, 58, 237, 0.3));
+  --nav-active: linear-gradient(135deg, rgba(124, 58, 237, 0.16), rgba(168, 85, 247, 0.06));
+
+  /* The soft colour wash behind everything. Glass needs something with colour
+     and shape behind it, or there is nothing to blur and it just looks grey.
+     These are the three blobs painted by body::before. */
+  --mesh-1: rgba(139, 92, 246, 0.22);
+  --mesh-2: rgba(168, 85, 247, 0.14);
+  --mesh-3: rgba(99, 102, 241, 0.16);
+
+  /* Chart grid lines are deliberately fainter than a normal border: the data
+     should be the loudest thing in a chart, the ruler behind it the quietest. */
+  --chart-grid: rgba(124, 58, 237, 0.14);
+
+  --header-height: 64px;
+  --sidebar-width: 256px;          /* the left rail's grid column (and its drawer width) */
+  --sidebar-width-collapsed: 76px; /* the same rail with the labels folded away */
+  --radius: 14px;
+  --radius-sm: 10px;    /* buttons, inputs, alerts */
+  --radius-lg: 18px;    /* the biggest panes: modals, stat cards */
+  --radius-pill: 999px; /* badges and nav pills */
+  --shadow: 0 1px 3px rgba(27, 23, 38, 0.08);
+
+  /* ----- One height for every control -----
+     A row of buttons, selects and date boxes only looks designed when they all
+     share one height. Giving that number a name means a new control can't drift
+     a pixel or two away from the others. */
+  --control-height: 38px;
+  --control-height-sm: 32px;
+
+  /* ----- Spacing -----
+     A five-step rhythm. Gaps chosen from one short list are what make six
+     separate cards read as one page. */
+  --space-1: 6px;
+  --space-2: 10px;
+  --space-3: 16px;
+  --space-4: 20px;
+  --space-5: 28px;
+
+  /* ----- The type scale -----
+     Six sizes, and nothing in between. Picking from a short list is what stops
+     a page ending up with 0.82rem here and 0.85rem two cards along: the small
+     mismatches are exactly what makes an interface feel home-made. */
+  --fs-xs: 0.75rem;   /* badges, the smallest captions */
+  --fs-sm: 0.8125rem; /* second lines under a value, table sub-text */
+  --fs-base: 0.9rem;  /* body text inside cards, tables, buttons */
+  --fs-md: 1rem;      /* card titles */
+  --fs-lg: 1.15rem;   /* page-level titles */
+  --fs-xl: 1.5rem;
+  --fs-2xl: 1.9rem;   /* the big number on a stat card */
+
+  /* How long a hover or a fold takes. Named, so every transition in the app
+     agrees — and so one block can switch them all off for someone who asked
+     their system to reduce motion. */
+  --transition: 0.18s ease;
 
   color-scheme: light; /* tells the browser to draw light scrollbars/inputs */
 }
 
-/* ===== Dark mode =====
-   When <html data-theme="dark">, these values replace the ones above.
-   Every component uses var(--...), so they all switch automatically. */
+/* ===== Dark mode: black and purple =====
+   This is the app's main look, and the one the design was drawn for.
+
+   The idea behind the palette: the page is near-black (#0b0b0f), a card is a
+   charcoal a step above it (#17171f), and anything floating above a card is
+   lighter again (#24202f). That ladder of three darks is what creates depth
+   WITHOUT heavy borders — the eye reads "closer to me" from lightness alone.
+   Violet is then spent sparingly, on the things you can act on: the current
+   page, a focused field, a chart's line, one highlighted card.
+
+   It is all one family of hues now. Nothing here is navy or lime any more. */
 [data-theme='dark'] {
-  --bg: #0f172a;
-  --surface: #1e293b;
-  --text: #e5e7eb;
-  --text-muted: #94a3b8;
-  --border: #334155;
-  --primary: #818cf8;
-  --primary-soft: rgba(129, 140, 248, 0.15);
-  --on-primary: #0f172a;
-  --chart: #7c83f6;
-  --success: #4ade80;
-  --success-soft: rgba(74, 222, 128, 0.15);
-  --danger: #f87171;
-  --danger-soft: rgba(248, 113, 113, 0.15);
+  --bg: #0b0b0f;
+  --surface: #17171f;          /* the main card colour */
+  --surface-elevated: #24202f; /* menus and popovers, a step above a card */
+  --text: #f5f3ff;
+  --text-muted: #a1a1aa;
+  --text-subtle: #71717a;
+  --border: rgba(167, 139, 250, 0.14);
+
+  /* ----- The accent -----
+     Violet reads as lit rather than painted on, on a near-black page, which is
+     exactly what a dark interface wants. --primary is the colour itself;
+     --primary-gradient is what a FILLED control uses, because its darker end
+     is what keeps white text readable on top of it. */
+  --primary: #8b5cf6;
+  --primary-bright: #a855f7;
+  --primary-soft: rgba(139, 92, 246, 0.16);
+  /* The soft purple of the palette, kept for violet TEXT. #8b5cf6 reads at
+     only 4.0:1 on a card — under the 4.5:1 a paragraph needs — while this one
+     manages 6.7:1 and still looks like the same colour family. */
+  --primary-text: #c084fc;
+  --on-primary: #ffffff;
+  /* The gradient starts at #7c3aed rather than #8b5cf6 so that white text is
+     above 4.5:1 across the WHOLE button, corner to corner, not just at the
+     dark end. */
+  --primary-gradient: linear-gradient(135deg, #7c3aed, #6d28d9);
+  --chart: #a855f7;
+  --chart-2: #8b5cf6;
+  --success: #34d399;
+  --success-soft: rgba(52, 211, 153, 0.14);
+  --danger: #fb7185;
+  --danger-soft: rgba(251, 113, 133, 0.14);
   --warning: #fbbf24;
-  --warning-soft: rgba(251, 191, 36, 0.15);
-  --shadow: 0 1px 3px rgba(0, 0, 0, 0.4);
+  --warning-soft: rgba(251, 191, 36, 0.14);
+  --shadow: 0 1px 3px rgba(0, 0, 0, 0.5);
+
+  /* The rail is the darkest surface in the app — darker than the page itself,
+     so the content area reads as the lit part of the screen. */
+  --sidebar-bg: #101015;
+
+  /* Dark glass is tinted *dark* and see-through, not white and see-through —
+     a white film over a dark page would look like fog, not glass. The bright
+     top edge is a faint violet: in the dark there is far less light to catch,
+     and a white line at full strength would look like a drawn-on border. */
+  --glass-bg: rgba(23, 23, 31, 0.72);
+  --glass-bg-weak: rgba(16, 16, 21, 0.76);
+  --glass-border: rgba(167, 139, 250, 0.14);
+  --glass-highlight: rgba(167, 139, 250, 0.12);
+  --glass-shadow: 0 18px 44px rgba(0, 0, 0, 0.55);
+
+  --surface-solid: #17171f;
+  --surface-sunken: rgba(167, 139, 250, 0.07);
+
+  /* #201b2b → #17171f: a barely-there violet lift in one corner of a card */
+  --card-accent: linear-gradient(145deg, #201b2b, #17171f);
+  --glow: 0 0 0 1px rgba(139, 92, 246, 0.25), 0 18px 44px rgba(139, 92, 246, 0.16);
+
+  /* The same four effects, at the strength a near-black page needs. The
+     gradient behind the current nav item is the design's own: violet at the
+     top-left corner, fading to almost nothing at the bottom-right. */
+  --scrim: rgba(11, 11, 15, 0.62);
+  --accent-rim: rgba(139, 92, 246, 0.3);
+  --accent-lift: 0 6px 18px rgba(139, 92, 246, 0.3);
+  --chart-bloom: drop-shadow(0 2px 8px rgba(168, 85, 247, 0.45));
+  --nav-active: linear-gradient(135deg, rgba(139, 92, 246, 0.22), rgba(168, 85, 247, 0.08));
+
+  /* The ambient violet light behind the page: deep purple low down, two
+     lighter violets up top — soft enough to read as lighting rather than as
+     three coloured circles. */
+  --mesh-1: rgba(139, 92, 246, 0.2);
+  --mesh-2: rgba(168, 85, 247, 0.14);
+  --mesh-3: rgba(76, 29, 149, 0.3);
+
+  /* On a near-black page a grid line only needs to be hinted at */
+  --chart-grid: rgba(167, 139, 250, 0.12);
 
   color-scheme: dark;
+}
+
+/* ===== When glass is a bad idea =====
+   Three situations where the frosted look has to step aside. Each one simply
+   points the glass tokens back at the plain solid colours, so EVERY glass
+   surface in the app turns solid at once — we don't have to remember each
+   component one by one.
+
+   1. The browser can't blur. Without the blur a see-through panel is just
+      washed-out text on a busy background, so this is the important one. */
+@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+  :root {
+    --glass-bg: var(--surface);
+    --glass-bg-weak: var(--surface);
+    --glass-border: var(--border);
+    --glass-highlight: transparent;
+  }
+}
+
+/* 2. The person asked their system for more contrast. */
+@media (prefers-contrast: more) {
+  :root {
+    --glass-bg: var(--surface);
+    --glass-bg-weak: var(--surface);
+    --glass-border: var(--border);
+    --glass-highlight: transparent;
+  }
+}
+
+/* 3. The person asked their system to reduce transparency (an accessibility
+      setting on macOS/iOS and Windows). Only newer Chrome and Edge report it
+      today, which is why rule 1 is the one that does the real work. */
+@media (prefers-reduced-transparency: reduce) {
+  :root {
+    --glass-bg: var(--surface);
+    --glass-bg-weak: var(--surface);
+    --glass-border: var(--border);
+    --glass-highlight: transparent;
+  }
 }
 
 /* ===== Basic CSS reset =====
@@ -67,12 +295,71 @@ body {
   line-height: 1.5;
   color: var(--text);
   background: var(--bg);
+  min-height: 100vh;
   transition: background-color 0.2s, color 0.2s; /* smooth theme switch */
+}
+
+/* ===== The colour wash behind everything =====
+   Three big soft circles of colour, painted once and pinned to the window.
+   This is what the glass panels blur — without it there is nothing behind
+   them with any colour or shape, and "frosted glass" just looks like grey
+   plastic.
+
+   Two details that matter more than they look:
+   * position: fixed, so it stays put while the page scrolls (the blur would
+     otherwise smear differently at every scroll position).
+   * NO `opacity` here. An element with opacity below 1 becomes what the spec
+     calls a "backdrop root", and any blurred panel above it would then blur
+     only the gap between the two — the glass would silently go flat. So the
+     see-through-ness is baked into the --mesh-* colours themselves instead. */
+body::before {
+  content: '';
+  position: fixed;
+  inset: 0;
+  z-index: -1; /* behind the page content, in front of the plain background */
+  pointer-events: none; /* clicks pass straight through */
+  background:
+    radial-gradient(60vw 60vw at 12% 8%, var(--mesh-1), transparent 60%),
+    radial-gradient(50vw 50vw at 88% 12%, var(--mesh-2), transparent 60%),
+    radial-gradient(55vw 55vw at 50% 95%, var(--mesh-3), transparent 60%);
+}
+
+/* A second, much wider violet glow right behind the top of the content, where
+   the stat cards sit. It is the "ambient lighting" of the design: you should
+   never be able to point at it, only notice that the top of the page is a
+   shade warmer than the bottom. */
+body::after {
+  content: '';
+  position: fixed;
+  top: -20vh;
+  left: 50%;
+  transform: translateX(-50%);
+  width: 90vw;
+  height: 60vh;
+  z-index: -1;
+  pointer-events: none;
+  background: radial-gradient(50% 50% at 50% 50%, var(--mesh-2), transparent 70%);
+}
+
+/* ===== Headings =====
+   Big text needs LESS leading and slightly tighter letters than body text.
+   At 16px the browser's default 1.5 line-height looks right; at 30px the same
+   1.5 leaves a gap you could park a car in, which is what makes a heading read
+   as "a stray line of big text" rather than as a title. */
+h1,
+h2,
+h3 {
+  line-height: 1.25;
+  letter-spacing: -0.01em;
 }
 
 /* Card titles — same size on every page */
 h2 {
-  font-size: 1.15rem;
+  font-size: var(--fs-lg);
+}
+
+h3 {
+  font-size: var(--fs-md);
 }
 
 a {
@@ -86,13 +373,75 @@ button {
 }
 
 /* ===== Shared helper class =====
-   A white box with rounded corners — reused by many pages. */
+   A pane of frosted glass with rounded corners — reused by many pages.
+
+   The four lines that make glass look like glass:
+   * background      — a see-through fill, so colour comes through from behind
+   * backdrop-filter — blurs whatever is behind it (this is the whole trick)
+   * the inset shadow — a 1px bright line along the top edge only, the way a
+                        real sheet of glass catches the light on its lip
+   * the outer shadow — big and soft, so the pane looks like it is floating
+                        a little way above the page
+
+   The -webkit- line is the same thing again for older Safari, which only
+   understood the prefixed name. Keep both.
+
+   Careful: never nest one of these inside something with `opacity` below 1
+   (see the body::before comment) — the blur quietly stops working. */
 .card {
-  background: var(--surface);
-  border: 1px solid var(--border);
-  border-radius: var(--radius);
-  box-shadow: var(--shadow);
-  padding: 20px;
+  background: var(--glass-bg);
+  border: 1px solid var(--glass-border);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--glass-shadow), inset 0 1px 0 var(--glass-highlight);
+  -webkit-backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-saturate));
+  backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-saturate));
+  padding: var(--space-4);
+  transition: border-color var(--transition), box-shadow var(--transition);
+}
+
+/* A card lifts a little under the pointer: the violet creeps into its rim and
+   the shadow deepens. Deliberately NO movement and no glow — on a page made of
+   twelve cards, anything stronger turns the mouse into a disco light. */
+.card:hover {
+  border-color: var(--accent-rim);
+}
+
+/* The one card on a page that is worth singling out (the first stat card).
+   The gradient and the halo are the whole "premium" effect — which is why
+   exactly one element per page is allowed to wear them. */
+.card-accent {
+  background-image: var(--card-accent);
+  box-shadow: var(--glass-shadow), var(--glow), inset 0 1px 0 var(--glass-highlight);
+}
+
+@media (max-width: 600px) {
+  .card {
+    padding: 16px;
+  }
+}
+
+/* ===== A card's heading row =====
+   Title (and sometimes a quiet second line) on the left, a link or a button on
+   the right. Every card that has a title uses these three classes, so a title
+   is the same size and the same distance from its content on every page —
+   which is the whole point of having them in one file instead of per page. */
+.card-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 14px;
+}
+
+.card-title {
+  font-size: var(--fs-md);
+  font-weight: 600;
+}
+
+.card-subtitle {
+  margin-top: 2px;
+  font-size: var(--fs-sm);
+  color: var(--text-muted);
 }
 
 /* Full-screen "Loading…" shown while we check who is logged in */
@@ -107,7 +456,7 @@ button {
 .badge {
   display: inline-block;
   padding: 2px 8px;
-  border-radius: 999px;
+  border-radius: var(--radius-pill);
   font-size: 0.75rem;
   font-weight: 600;
   white-space: nowrap;
@@ -125,7 +474,8 @@ button {
 
 .badge-neutral {
   color: var(--text-muted);
-  background: var(--bg);
+  background: var(--surface-sunken);
+  border: 1px solid var(--border);
 }
 
 .badge-warning {
@@ -134,7 +484,7 @@ button {
 }
 
 .badge-info {
-  color: var(--primary);
+  color: var(--primary-text);
   background: var(--primary-soft);
 }
 
@@ -153,19 +503,45 @@ button {
   text-transform: capitalize;
 }
 
-/* ===== Buttons ===== */
+/* ===== Buttons =====
+   Buttons get the see-through glass *fill*, but deliberately NOT the blur.
+   A button almost always sits inside a .card, and a card already blurs what's
+   behind it — so a second blur inside it would have nothing left to blur and
+   would only cost the browser work. The translucent fill is what makes it
+   read as a raised piece of glass on top of the pane. */
 .btn {
-  padding: 8px 14px;
-  border-radius: 8px;
-  border: 1px solid var(--border);
-  background: var(--surface);
+  /* All controls share one height (see --control-height), so a row of buttons,
+     selects and date boxes lines up without anyone measuring. inline-flex +
+     centring is what keeps the text in the middle of that fixed height. */
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: var(--control-height);
+  padding: 0 14px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--glass-border);
+  background: var(--glass-bg);
   color: var(--text);
   font-weight: 500;
-  font-size: 0.9rem;
+  font-size: var(--fs-base);
+  white-space: nowrap;
+  transition: border-color var(--transition), background-color var(--transition), color var(--transition),
+    box-shadow var(--transition), transform 0.08s;
 }
 
+/* An unselected button stays dark and quiet; the violet only arrives on the
+   rim when you point at it. */
 .btn:hover:not(:disabled) {
   border-color: var(--primary);
+  background: var(--surface-sunken);
+  color: var(--text);
+}
+
+/* A press you can feel: 1px down, and back up on release. Tiny, but it is the
+   difference between "a picture of a button" and "a button". */
+.btn:active:not(:disabled) {
+  transform: translateY(1px);
 }
 
 .btn:disabled {
@@ -173,40 +549,112 @@ button {
   cursor: not-allowed;
 }
 
+/* A filled button is a violet GRADIENT, not a flat fill: the darker end of it
+   is what keeps white text above the 4.5:1 contrast ratio, and the shift from
+   light to dark across the button is most of what reads as "premium". */
 .btn-primary {
-  background: var(--primary);
-  border-color: var(--primary);
+  background: var(--primary-gradient);
+  border-color: transparent;
   color: var(--on-primary);
+}
+
+/* This rule is NOT optional. `.btn:hover` above repaints the background, and
+   it wins on specificity (two classes beat one), so without this a filled
+   button went surface-coloured on hover while its text stayed --on-primary:
+   invisible. Here it brightens and picks up a violet halo instead. */
+.btn-primary:hover:not(:disabled) {
+  background: var(--primary-gradient);
+  border-color: var(--primary-bright);
+  color: var(--on-primary);
+  box-shadow: var(--accent-lift);
 }
 
 .btn-danger {
   color: var(--danger);
 }
 
+.btn-danger:hover:not(:disabled) {
+  border-color: var(--danger);
+}
+
 .btn-small {
-  padding: 4px 10px;
-  font-size: 0.8rem;
+  min-height: var(--control-height-sm);
+  padding: 0 10px;
+  font-size: var(--fs-sm);
+}
+
+/* ===== A button that is either on or off =====
+   Used for the date presets on Reports: a group of buttons where one of them
+   is the current choice. The state lives in `aria-pressed`, which is the real
+   HTML way of saying "this toggle is on" — so the styling and the screen
+   reader can never disagree, the way they would if it were a CSS class. */
+.btn[aria-pressed='true'] {
+  background: var(--primary-gradient);
+  border-color: transparent;
+  color: var(--on-primary);
+  font-weight: 600;
+  box-shadow: var(--accent-lift);
+}
+
+.btn[aria-pressed='true']:hover:not(:disabled) {
+  background: var(--primary-gradient);
+  border-color: var(--primary-bright);
+  color: var(--on-primary);
+  box-shadow: var(--accent-lift);
+}
+
+/* ===== Reduced motion =====
+   One block that takes the movement out of EVERY animation in the app for
+   someone whose system asks for it — `!important` is what lets three lines
+   here beat each component's own transition. Colours still
+   change on hover — that is information, not decoration — but nothing slides,
+   scales or nudges any more. */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+
+  .btn:active:not(:disabled) {
+    transform: none;
+  }
 }
 
 /* ===== Form inputs ===== */
 .input {
   width: 100%;
-  padding: 9px 12px;
-  border-radius: 8px;
-  border: 1px solid var(--border);
-  background: var(--surface);
+  min-height: var(--control-height);
+  padding: 8px 12px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--glass-border);
+  background: var(--glass-bg);
   color: var(--text);
   font: inherit;
+  font-size: var(--fs-base);
+  transition: border-color 0.15s;
 }
 
+.input:hover:not(:disabled) {
+  border-color: var(--accent-rim);
+}
+
+/* The focus ring is a violet outline plus a soft halo of the same colour.
+   The halo is what makes a focused field findable on a near-black page, where
+   a 2px line alone can disappear against a card's own edge. */
 .input:focus {
   outline: 2px solid var(--primary);
   outline-offset: -1px;
+  border-color: var(--primary);
+  box-shadow: 0 0 0 4px var(--primary-soft);
 }
 
 /* Read-only fields (e.g. your email on the Profile page) */
 .input:disabled {
-  background: var(--bg);
+  background: var(--surface-sunken);
   color: var(--text-muted);
   cursor: not-allowed;
 }
@@ -255,29 +703,46 @@ button {
   border-top: 1px solid var(--border);
 }
 
-/* The row of buttons at the bottom of a form */
+/* The row of buttons at the bottom of a form.
+   It wraps because a button's text is now kept on one line: two long labels in
+   a narrow pop-up should drop onto a second row rather than push each other
+   off the side. */
 .form-actions {
   display: flex;
+  flex-wrap: wrap;
   justify-content: flex-end;
   gap: 8px;
+}
+
+/* Any note box in a form: a textarea needs its own height, must not be dragged wider than the
+   pop-up it sits in, and doesn't inherit the page font on its own. (Shared, because three
+   different pop-ups have a note by now: an order's, a customer's and a stock adjustment's.) */
+.field textarea.input {
+  resize: vertical;
+  min-height: 72px;
+  font-family: inherit;
 }
 
 /* ===== Messages ===== */
 /* A coloured box for "Saved!" or "Couldn't save: ..." */
 .alert {
   padding: 10px 12px;
-  border-radius: 8px;
+  border-radius: var(--radius-sm);
   font-size: 0.9rem;
 }
 
 .alert-error {
   color: var(--danger);
   background: var(--danger-soft);
+  /* On a near-black page a tinted block needs an edge, or it reads as a
+     smudge rather than as a panel. */
+  border: 1px solid rgba(251, 113, 133, 0.28);
 }
 
 .alert-success {
   color: var(--success);
   background: var(--success-soft);
+  border: 1px solid rgba(52, 211, 153, 0.28);
 }
 
 /* ===== Tables ===== */
@@ -289,27 +754,60 @@ button {
 .table {
   width: 100%;
   border-collapse: collapse;
-  font-size: 0.9rem;
+  font-size: var(--fs-base);
 }
 
 .table th,
 .table td {
   text-align: left;
-  padding: 12px;
+  padding: 11px 14px;
   border-bottom: 1px solid var(--border);
   white-space: nowrap;
 }
 
+/* The first and last cell of a row sit flush with the card's padding, so the
+   table looks like part of the card rather than a box dropped inside it. */
+.table th:first-child,
+.table td:first-child {
+  padding-left: 0;
+}
+
+.table th:last-child,
+.table td:last-child {
+  padding-right: 0;
+}
+
 .table th {
-  font-size: 0.8rem;
+  font-size: var(--fs-xs);
   font-weight: 600;
   color: var(--text-muted);
   text-transform: uppercase;
-  letter-spacing: 0.04em;
+  letter-spacing: 0.06em;
+  /* A heading row isn't data: the line under it is the one that should read as
+     the table's edge, so it is a touch stronger than the row lines. */
+  border-bottom-color: var(--glass-border);
+  padding-top: 0;
 }
 
+/* The last row's line would otherwise sit a few pixels above the card's edge,
+   which always looks like a mistake.
+   `tbody:last-child` is doing real work here: a table with a totals row
+   (<tfoot>, as in the order pop-up) still needs that last line, because it is
+   what separates the items from their total. There, the tbody is not the
+   table's last child, so this rule leaves it alone. */
+.table tbody:last-child tr:last-child td {
+  border-bottom: none;
+}
+
+.table tbody tr {
+  transition: background-color var(--transition);
+}
+
+/* The row under the pointer picks up the faintest violet wash — the same
+   --surface-sunken used for every "inside a card" surface, so a hovered row
+   reads as part of the card rather than as a highlighter pen. */
 .table tbody tr:hover {
-  background: var(--bg);
+  background: var(--surface-sunken);
 }
 
 /* Numbers (prices, quantities) line up on the right, with equal-width digits */
@@ -331,12 +829,13 @@ button {
 }
 
 .list-title {
-  font-size: 1.1rem;
+  font-size: var(--fs-lg);
 }
 
 /* "25 users · loading…" under the title */
 .list-count {
-  font-size: 0.85rem;
+  margin-top: 2px;
+  font-size: var(--fs-sm);
   color: var(--text-muted);
 }
 
@@ -356,17 +855,45 @@ button {
   text-transform: capitalize;
 }
 
-/* "From [date]" / "To [date]" filters (Orders, Activity) */
+/* "From [date]" / "To [date]" filters (Orders, Activity, Reports).
+   The word and the box are one control as far as the eye is concerned, so they
+   share one border instead of the label floating loose next to a box. */
 .list-date {
   display: flex;
   align-items: center;
-  gap: 6px;
-  font-size: 0.85rem;
+  gap: 8px;
+  height: var(--control-height);
+  padding: 0 10px 0 12px;
+  border: 1px solid var(--glass-border);
+  border-radius: var(--radius-sm);
+  background: var(--glass-bg);
+  font-size: var(--fs-sm);
   color: var(--text-muted);
 }
 
+/* Inside that shared border the box itself needs no border of its own */
 .list-date .input {
   width: auto;
+  min-height: 0;
+  padding: 0;
+  border: none;
+  background: none;
+  font-size: var(--fs-base);
+  color: var(--text);
+}
+
+.list-date .input:hover {
+  border-color: transparent;
+}
+
+/* The whole control lights up when the box inside it has the keyboard, which
+   is clearer than a ring drawn around the bare date text. */
+.list-date:focus-within {
+  border-color: var(--primary);
+}
+
+.list-date .input:focus {
+  outline: none;
 }
 
 /* Error message (+ "Try again") above the table */
@@ -416,6 +943,12 @@ button {
   font-weight: 500;
 }
 
+/* A badge beside a cell's main text, e.g. "Lead" after a customer's name */
+.cell-badge {
+  margin-left: 6px;
+  vertical-align: middle;
+}
+
 /* Small grey second line in a cell, e.g. the SKU under a product name */
 .cell-sub {
   display: block;
@@ -441,7 +974,17 @@ button {
   opacity: 0.7;
 }
 
+/* ===== Phones =====
+   Two things change, and only two. The filters stop sitting in a row and take
+   the full width, and every control grows: a 38px button is comfortable with a
+   mouse but small for a fingertip, and 44px is the size both Apple's and
+   Google's guidelines ask for. */
 @media (max-width: 600px) {
+  :root {
+    --control-height: 44px;
+    --control-height-sm: 38px;
+  }
+
   .list-filters,
   .list-search {
     width: 100%;
@@ -450,11 +993,23 @@ button {
   .list-select {
     flex: 1;
   }
+
+  /* From/To boxes share the row two-up instead of stacking one per line */
+  .list-date {
+    flex: 1;
+    min-width: 140px;
+  }
 }
 
-/* Visible keyboard focus for buttons and links */
+/* Visible keyboard focus for buttons and links.
+   `:focus-visible` (not `:focus`) means the ring appears for someone tabbing
+   through the page but not for someone who just clicked — a mouse user already
+   knows where they clicked. */
 button:focus-visible,
-a:focus-visible {
+a:focus-visible,
+select:focus-visible,
+input:focus-visible,
+[tabindex]:focus-visible {
   outline: 2px solid var(--primary);
   outline-offset: 2px;
 }

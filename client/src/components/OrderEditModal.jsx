@@ -2,7 +2,8 @@ import { useState } from 'react'
 import Modal from './Modal'
 import FormField from './FormField'
 import { updateOrder } from '../api/orders'
-import { paymentMethodLabels, emptyAddress } from '../utils/orders'
+import { paymentMethodLabels } from '../utils/orders'
+import { emptyAddress } from '../utils/address'
 import './OrderEditModal.css'
 
 // The paperwork around an order: where it goes, how it was paid, which parcel it's in,

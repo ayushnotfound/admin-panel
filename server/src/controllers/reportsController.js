@@ -1,7 +1,8 @@
 import Order from '../models/Order.js'
-import Product from '../models/Product.js'
+import Product, { runningLowFilter } from '../models/Product.js'
 import { dateRangeFilter, containsText } from '../utils/pagination.js'
 import { toCsv, sendCsv, csvDateTime, csvMoney } from '../utils/csv.js'
+import { weekInfo, currentWeekKey } from '../utils/weeks.js'
 
 // The Reports endpoints (API.md, section 13): what sold, for whom, and by whom — over a
 // period you choose. The Dashboard answers "how are we doing this month?"; Reports answers
@@ -30,6 +31,52 @@ const soldFilter = (from, to) => {
   return filter
 }
 
+// ----- A PERIOD'S TOTALS, DEFINED ONCE -----
+// Both the Reports page (any two dates) and the weekly report (one calendar week) need exactly
+// these sums. Written out twice, the two screens would one day disagree about what the shop
+// earned, and there would be no way to tell which of them was right.
+const summaryGroup = {
+  _id: null,
+  orders: { $sum: 1 },
+  grossCents: { $sum: '$totalCents' },
+  refundedCents: { $sum: { $ifNull: ['$refundedCents', 0] } },
+  // What the shop took off with codes, and the tax it collected (Phase 17).
+  // Tax isn't the shop's money — it's owed on — so an accountant needs it apart.
+  discountCents: { $sum: { $ifNull: ['$discountCents', 0] } },
+  taxCents: { $sum: { $ifNull: ['$taxCents', 0] } },
+  itemsSold: { $sum: { $subtract: ['$itemCount', { $ifNull: ['$returnedCount', 0] }] } },
+  // How many orders had something come back
+  ordersWithReturns: { $sum: { $cond: [{ $gt: [{ $ifNull: ['$returnedCount', 0] }, 0] }, 1, 0] } },
+}
+
+// A period with no orders at all still has to answer with numbers, not with gaps
+const EMPTY_TOTALS = {
+  orders: 0,
+  grossCents: 0,
+  refundedCents: 0,
+  discountCents: 0,
+  taxCents: 0,
+  itemsSold: 0,
+  ordersWithReturns: 0,
+}
+
+// The group above, turned into what the API sends
+function shapeSummary(totals = EMPTY_TOTALS) {
+  const revenueCents = totals.grossCents - totals.refundedCents
+  return {
+    orders: totals.orders,
+    revenueCents,
+    grossCents: totals.grossCents,
+    refundedCents: totals.refundedCents,
+    discountCents: totals.discountCents,
+    taxCents: totals.taxCents,
+    itemsSold: totals.itemsSold,
+    ordersWithReturns: totals.ordersWithReturns,
+    // The average order, worked out here so every screen shows the same number
+    averageOrderCents: totals.orders ? Math.round(revenueCents / totals.orders) : 0,
+  }
+}
+
 // The pieces of the pipeline that work on one order LINE at a time, used by the
 // "top products" and "by category" reports below.
 const perLine = [
@@ -54,23 +101,7 @@ export async function getReports(req, res) {
     match,
     {
       $facet: {
-        summary: [
-          {
-            $group: {
-              _id: null,
-              orders: { $sum: 1 },
-              grossCents: { $sum: '$totalCents' },
-              refundedCents: { $sum: { $ifNull: ['$refundedCents', 0] } },
-              // What the shop took off with codes, and the tax it collected (Phase 17).
-              // Tax isn't the shop's money — it's owed on — so an accountant needs it apart.
-              discountCents: { $sum: { $ifNull: ['$discountCents', 0] } },
-              taxCents: { $sum: { $ifNull: ['$taxCents', 0] } },
-              itemsSold: { $sum: { $subtract: ['$itemCount', { $ifNull: ['$returnedCount', 0] }] } },
-              // How many orders had something come back
-              ordersWithReturns: { $sum: { $cond: [{ $gt: [{ $ifNull: ['$returnedCount', 0] }, 0] }, 1, 0] } },
-            },
-          },
-        ],
+        summary: [{ $group: summaryGroup }],
 
         // One row per day, for the chart
         daily: [
@@ -144,31 +175,9 @@ export async function getReports(req, res) {
     },
   ])
 
-  const totals = report.summary[0] ?? {
-    orders: 0,
-    grossCents: 0,
-    refundedCents: 0,
-    discountCents: 0,
-    taxCents: 0,
-    itemsSold: 0,
-    ordersWithReturns: 0,
-  }
-  const revenueCents = totals.grossCents - totals.refundedCents
-
   res.json({
     range: { from, to },
-    summary: {
-      orders: totals.orders,
-      revenueCents,
-      grossCents: totals.grossCents,
-      refundedCents: totals.refundedCents,
-      discountCents: totals.discountCents,
-      taxCents: totals.taxCents,
-      itemsSold: totals.itemsSold,
-      ordersWithReturns: totals.ordersWithReturns,
-      // The average order, worked out here so every screen shows the same number
-      averageOrderCents: totals.orders ? Math.round(revenueCents / totals.orders) : 0,
-    },
+    summary: shapeSummary(report.summary[0]),
     // Every day in the range, including the quiet ones — a chart with gaps lies about the shape
     daily: fillDays(from, to, report.daily),
     topProducts: report.topProducts.map(({ _id, ...row }) => ({ productId: _id, ...row })),
@@ -181,15 +190,146 @@ export async function getReports(req, res) {
 // MongoDB only answers for days that HAVE orders. The chart needs every day, so the quiet
 // ones are filled in with zeros — otherwise a week with one busy day looks like a week of them.
 const DAY_MS = 24 * 60 * 60 * 1000
-function fillDays(from, to, rows) {
+function fillDays(from, to, rows, fields = ['orders', 'revenueCents']) {
   const byDay = new Map(rows.map((row) => [row._id, row]))
   const days = []
   for (let time = Date.parse(`${from}T00:00:00.000Z`); time <= Date.parse(`${to}T00:00:00.000Z`); time += DAY_MS) {
     const date = new Date(time).toISOString().slice(0, 10)
     const row = byDay.get(date)
-    days.push({ date, orders: row?.orders ?? 0, revenueCents: row?.revenueCents ?? 0 })
+    // Only the fields this report asked for, so the shape of a day never depends on whether
+    // that particular day happened to have orders
+    days.push({ date, ...Object.fromEntries(fields.map((field) => [field, row?.[field] ?? 0])) })
   }
   return days
+}
+
+// ----- THE WEEKLY REPORT (Phase 22) -----
+// GET /api/reports/weekly?week=2026-W44 (the current week when no week is given).
+//
+// The Reports page answers "what happened between these two dates?". This answers the question
+// a shop actually asks on a Monday morning: "how did last week go, and was it better than the
+// week before?" — and it answers it about a real calendar week, Monday to Sunday (utils/weeks.js),
+// not about "the last 7 days", which on a Wednesday is half of one week and half of another.
+//
+// Nothing is stored. The week is worked out from the orders every time it is asked for, like
+// everything else in this app, which has a quiet advantage: a return booked late lands in the
+// week of the order it belongs to, so last week's figure corrects itself instead of a saved
+// snapshot and the orders disagreeing for ever.
+//
+// Like the rest of Reports, it is SHOP-WIDE for everybody who may read it. The dashboard is the
+// scoped one (Phase 21) — that is about relevance in the morning, not about hiding numbers.
+
+// One week's worth of a facet: narrow the fortnight below down to that single week first
+const inWeek = (week) => ({ $match: { createdAt: { $gte: week.start, $lt: week.end } } })
+
+const dailyGroup = {
+  _id: { $dateToString: { format: '%Y-%m-%d', date: '$createdAt' } },
+  orders: { $sum: 1 },
+  revenueCents: { $sum: { $subtract: ['$totalCents', { $ifNull: ['$refundedCents', 0] }] } },
+  itemsSold: { $sum: { $subtract: ['$itemCount', { $ifNull: ['$returnedCount', 0] }] } },
+}
+
+export async function getWeeklyReport(req, res) {
+  // An unknown or impossible week ("2026-W53" in a 52-week year) is a 400 from weekInfo
+  const week = weekInfo(req.valid.query.week ?? currentWeekKey())
+  const before = weekInfo(week.previous)
+
+  // ONE trip for BOTH weeks: the match below covers the fortnight ending with this week, and
+  // each facet then narrows to the week it is about. (The Reports page asks its endpoint twice
+  // instead, because there the period is anything the user types; a calendar week always has
+  // exactly one week before it, so it can come back in the same answer.)
+  const [report] = await Order.aggregate([
+    { $match: { status: { $ne: 'cancelled' }, createdAt: { $gte: before.start, $lt: week.end } } },
+    {
+      $facet: {
+        summary: [inWeek(week), { $group: summaryGroup }],
+        previous: [inWeek(before), { $group: summaryGroup }],
+
+        // One row per day, for the bar chart and the CSV
+        daily: [inWeek(week), { $group: dailyGroup }, { $sort: { _id: 1 } }],
+
+        // The week's best sellers — 5, not the Reports page's 10: this is a page somebody reads
+        // in a minute, not a spreadsheet
+        topProducts: [
+          inWeek(week),
+          ...perLine,
+          {
+            $group: {
+              _id: '$items.product',
+              name: { $last: '$items.name' },
+              sku: { $last: '$items.sku' },
+              quantitySold: { $sum: '$lineSold' },
+              revenueCents: { $sum: '$lineRevenue' },
+            },
+          },
+          { $sort: { revenueCents: -1 } },
+          { $limit: 5 },
+        ],
+
+        // Who was on the till. The NAME is grouped on, not the id: it's the copy stored on the
+        // order, so it still reads correctly after somebody's account is deleted.
+        byStaff: [
+          inWeek(week),
+          {
+            $group: {
+              _id: '$createdBy.name',
+              orders: { $sum: 1 },
+              revenueCents: { $sum: { $subtract: ['$totalCents', { $ifNull: ['$refundedCents', 0] }] } },
+            },
+          },
+          { $sort: { revenueCents: -1 } },
+        ],
+
+        // Money per category. Order lines don't store the category (a receipt doesn't need
+        // one), so $lookup fetches it from the product.
+        byCategory: [
+          inWeek(week),
+          ...perLine,
+          { $lookup: { from: 'products', localField: 'items.product', foreignField: '_id', as: 'product' } },
+          {
+            $group: {
+              _id: { $ifNull: [{ $first: '$product.category' }, 'Unknown'] },
+              quantitySold: { $sum: '$lineSold' },
+              revenueCents: { $sum: '$lineRevenue' },
+            },
+          },
+          { $sort: { revenueCents: -1 } },
+        ],
+      },
+    },
+  ])
+
+  // "3 products need reordering" is a fact about the shelves RIGHT NOW, not about that week —
+  // so it is only sent for the week we are in. Looking back at week 40 and being told what is
+  // low today would read as history, which it isn't.
+  const needsReorder = week.isCurrent
+    ? await Product.countDocuments({ isActive: true, ...runningLowFilter })
+    : undefined
+
+  res.json({
+    // `start` and `end` are Date objects for the pipeline; the API sends the days as text
+    week: {
+      key: week.key,
+      year: week.year,
+      number: week.number,
+      from: week.from,
+      to: week.to,
+      isCurrent: week.isCurrent,
+      previous: week.previous,
+      next: week.next,
+      hasNext: week.hasNext,
+    },
+    summary: shapeSummary(report.summary[0]),
+    // The week before, for the comparison. Not a percentage: the browser works those out for
+    // its own cards, and sending both numbers means nothing has to be taken on trust.
+    previous: { week: before.key, from: before.from, to: before.to, summary: shapeSummary(report.previous[0]) },
+    // All seven days, including the closed ones — a chart with gaps lies about the shape
+    daily: fillDays(week.from, week.to, report.daily, ['orders', 'revenueCents', 'itemsSold']),
+    topProducts: report.topProducts.map(({ _id, ...row }) => ({ productId: _id, ...row })),
+    byStaff: report.byStaff.map(({ _id, ...row }) => ({ name: _id, ...row })),
+    byCategory: report.byCategory.map(({ _id, ...row }) => ({ category: _id, ...row })),
+    ...(needsReorder === undefined ? {} : { needsReorder }),
+  })
 }
 
 // ----- The CSV downloads -----
@@ -299,4 +439,32 @@ export async function exportCustomers(req, res) {
     { header: 'Last order', value: (customer) => csvDateTime(customer.lastOrderAt) },
   ])
   sendCsv(res, 'customers', csv)
+}
+
+// GET /api/reports/weekly.csv?week=2026-W44
+// The week as a small table: one row per day. Unlike the other three downloads, this file
+// isn't a list of records — it is the report itself, which is what somebody pasting last week
+// into a spreadsheet actually wants. Seven rows, so there is nothing to cap.
+export async function exportWeekly(req, res) {
+  const week = weekInfo(req.valid.query.week ?? currentWeekKey())
+
+  const rows = await Order.aggregate([
+    { $match: { status: { $ne: 'cancelled' }, createdAt: { $gte: week.start, $lt: week.end } } },
+    { $group: dailyGroup },
+    { $sort: { _id: 1 } },
+  ])
+  const days = fillDays(week.from, week.to, rows, ['orders', 'revenueCents', 'itemsSold'])
+
+  // "Mon", "Tue"… in UTC, so the day name matches the date beside it
+  const dayName = new Intl.DateTimeFormat('en-US', { weekday: 'short', timeZone: 'UTC' })
+
+  const csv = toCsv(days, [
+    { header: 'Date', value: (day) => day.date },
+    { header: 'Day', value: (day) => dayName.format(new Date(day.date)) },
+    { header: 'Orders', value: (day) => day.orders },
+    { header: 'Items sold', value: (day) => day.itemsSold },
+    { header: 'Revenue', value: (day) => csvMoney(day.revenueCents) },
+  ])
+  // "week-2026-W44-2026-11-01.csv" — the week it is about, and the day it was taken
+  sendCsv(res, `week-${week.key}`, csv)
 }

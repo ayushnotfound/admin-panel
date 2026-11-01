@@ -1,5 +1,6 @@
 import mongoose from 'mongoose'
 import { toJSON } from './toJSON.js'
+import { addressSchema } from './address.js'
 
 // ----- The order "life cycle" -----
 // Which status can follow which. Anything not listed is refused (409):
@@ -25,24 +26,9 @@ export const PAYMENT_METHODS = ['cash', 'card', 'bank_transfer', 'online']
 // client/src/utils/orders.js, the same split as the stock reasons.
 export const RETURN_REASONS = ['damaged', 'wrong_item', 'not_needed', 'other']
 
-// Where the parcel goes. Every part is optional: someone buying at the counter
-// takes it home themselves, so a walk-in sale has no address at all.
-const addressSchema = new mongoose.Schema(
-  {
-    line1: { type: String, trim: true, maxlength: 100, default: '' },
-    line2: { type: String, trim: true, maxlength: 100, default: '' },
-    city: { type: String, trim: true, maxlength: 60, default: '' },
-    postcode: { type: String, trim: true, maxlength: 20, default: '' },
-    country: { type: String, trim: true, maxlength: 60, default: '' },
-  },
-  { _id: false },
-)
-
-// The parts of an address that were filled in, as one line:
-//   { line1: '12 Main St', city: 'Bristol' } → "12 Main St, Bristol"
-// Used on the invoice, and in the activity log (one readable "from → to" instead of five).
-export const formatAddress = (address) =>
-  [address?.line1, address?.line2, address?.city, address?.postcode, address?.country].filter(Boolean).join(', ')
+// Where the parcel goes, in the five parts a form asks for. The shape (and `formatAddress`)
+// lives in models/address.js, because a customer record keeps an address of exactly the same
+// shape — one definition, so the two can never drift apart.
 
 // "Who did it" — a copy of the person's id AND name, so the order still says
 // "created by Ella Employee" even if Ella's account is deleted one day.
@@ -209,6 +195,10 @@ orderSchema.index({ status: 1, createdAt: -1 })
 orderSchema.index({ 'customer.email': 1, createdAt: -1 })
 // ...and "which orders had something returned?" (?returned=true)
 orderSchema.index({ returnedCount: 1, createdAt: -1 })
+// ...and "which returns were booked in the last fortnight?" (the notification bell).
+// `returns` is an array, so this is a "multikey" index: MongoDB indexes the `at` of
+// EVERY return in the array, and a match on any one of them finds the order.
+orderSchema.index({ 'returns.at': -1 })
 
 const Order = mongoose.model('Order', orderSchema)
 

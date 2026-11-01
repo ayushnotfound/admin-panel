@@ -13,15 +13,15 @@ const newProduct = { name: 'Wireless Mouse', sku: 'wm-100', category: 'Accessori
 
 describe('GET /api/products', () => {
   it('lists only active products by default; archived=true / all show the others', async () => {
-    const asViewer = await loginAs(await createUser({ role: 'viewer' }))
+    const asEmployee = await loginAs(await createUser({ role: 'employee' }))
     await createProduct({ name: 'Active one' })
     await createProduct({ name: 'Old one', isActive: false })
 
-    const active = await asViewer.get('/api/products').expect(200)
+    const active = await asEmployee.get('/api/products').expect(200)
     assert.deepEqual(active.body.items.map((p) => p.name), ['Active one'])
-    const archived = await asViewer.get('/api/products?archived=true').expect(200)
+    const archived = await asEmployee.get('/api/products?archived=true').expect(200)
     assert.deepEqual(archived.body.items.map((p) => p.name), ['Old one'])
-    const all = await asViewer.get('/api/products?archived=all').expect(200)
+    const all = await asEmployee.get('/api/products?archived=all').expect(200)
     assert.equal(all.body.total, 2)
   })
 
@@ -42,46 +42,46 @@ describe('GET /api/products', () => {
   })
 
   it('filters by stock: running low (at or below its OWN reorder level) or out of stock', async () => {
-    const asViewer = await loginAs(await createUser())
+    const asEmployee = await loginAs(await createUser())
     await createProduct({ name: 'Cables', stock: 8, reorderLevel: 20 }) // 8 cables: low for cables
     await createProduct({ name: 'Laptops', stock: 3, reorderLevel: 2 }) // 3 laptops: fine
     await createProduct({ name: 'Exactly at the level', stock: 5, reorderLevel: 5 })
     await createProduct({ name: 'Gone', stock: 0, reorderLevel: 0 }) // out of stock counts as low too
     await createProduct({ name: 'Archived', stock: 0, isActive: false })
 
-    const names = async (query) => (await asViewer.get(`/api/products${query}`).expect(200)).body.items.map((p) => p.name)
+    const names = async (query) => (await asEmployee.get(`/api/products${query}`).expect(200)).body.items.map((p) => p.name)
     assert.deepEqual(await names('?stock=low'), ['Cables', 'Exactly at the level', 'Gone'])
     assert.deepEqual(await names('?stock=out'), ['Gone'])
     assert.deepEqual(await names('?stock=out&archived=all'), ['Archived', 'Gone'])
-    await asViewer.get('/api/products?stock=plenty').expect(400)
+    await asEmployee.get('/api/products?stock=plenty').expect(400)
   })
 
   it('treats a product saved before reorder levels existed as having the default (5)', async () => {
-    const asViewer = await loginAs(await createUser())
+    const asEmployee = await loginAs(await createUser())
     const old = await createProduct({ name: 'Old product', stock: 4 })
     await Product.collection.updateOne({ _id: old._id }, { $unset: { reorderLevel: '' } }) // like a product from before Phase 13
 
-    const res = await asViewer.get('/api/products?stock=low').expect(200)
+    const res = await asEmployee.get('/api/products?stock=low').expect(200)
     assert.deepEqual(res.body.items.map((p) => p.name), ['Old product'])
     assert.equal(res.body.items[0].reorderLevel, 5) // Mongoose fills the default in when reading it
   })
 
   it('lists the categories A→Z', async () => {
-    const asViewer = await loginAs(await createUser())
+    const asEmployee = await loginAs(await createUser())
     await createProduct({ category: 'Office' })
     await createProduct({ category: 'Audio' })
     await createProduct({ category: 'Audio' })
 
-    const res = await asViewer.get('/api/products/categories').expect(200)
+    const res = await asEmployee.get('/api/products/categories').expect(200)
     assert.deepEqual(res.body.categories, ['Audio', 'Office'])
   })
 
   it('gets one product, or 404', async () => {
-    const asViewer = await loginAs(await createUser())
+    const asEmployee = await loginAs(await createUser())
     const product = await createProduct()
-    const res = await asViewer.get(`/api/products/${product.id}`).expect(200)
+    const res = await asEmployee.get(`/api/products/${product.id}`).expect(200)
     assert.equal(res.body.product.sku, product.sku)
-    await asViewer.get('/api/products/6710c0ffee0000000000a001').expect(404)
+    await asEmployee.get('/api/products/6710c0ffee0000000000a001').expect(404)
   })
 })
 
@@ -121,11 +121,11 @@ describe('POST /api/products', () => {
     assert.equal(res.body.errors.reorderLevel, 'Reorder level must be a whole number')
   })
 
-  it('is refused for employees and viewers', async () => {
-    for (const role of ['employee', 'viewer']) {
-      const agent = await loginAs(await createUser({ role }))
-      await agent.post('/api/products').send({ ...newProduct, sku: `X-${role}` }).expect(403)
-    }
+  it('is refused for employees', async () => {
+    // Employee is the lowest role there is now (viewer was removed in Phase 18), and adding
+    // products is a manager's job — so this is the whole negative case.
+    const agent = await loginAs(await createUser({ role: 'employee' }))
+    await agent.post('/api/products').send({ ...newProduct, sku: 'X-EMPLOYEE' }).expect(403)
   })
 })
 

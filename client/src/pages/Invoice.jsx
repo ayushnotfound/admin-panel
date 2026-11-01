@@ -4,7 +4,8 @@ import OrderStatusBadge from '../components/OrderStatusBadge'
 import { getOrder } from '../api/orders'
 import { getSettings } from '../api/settings'
 import { formatMoney, formatRate } from '../utils/money'
-import { addressLines, hasAddress, paymentMethodLabels, netPaidCents, returnReasonLabels } from '../utils/orders'
+import { paymentMethodLabels, netPaidCents, returnReasonLabels } from '../utils/orders'
+import { addressLines, hasAddress } from '../utils/address'
 import './Invoice.css'
 
 // The printable invoice for one order: /orders/:id/invoice

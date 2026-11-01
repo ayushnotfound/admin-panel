@@ -2,6 +2,7 @@ import mongoose from 'mongoose'
 import app from './app.js'
 import { env } from './config/env.js'
 import { connectDB, disconnectDB } from './config/db.js'
+import { initRealtime } from './realtime/index.js'
 
 // The starting point: `npm run dev` runs this file.
 
@@ -21,6 +22,15 @@ try {
 const server = app.listen(env.port, () => {
   console.log(`API ready on http://127.0.0.1:${env.port}/api (${env.nodeEnv})`)
 })
+
+// 2b. The chat's live connection shares this very same server, and therefore the same port
+//     and the same origin — which is the whole trick behind its security. Because it is the
+//     same origin, the browser sends the httpOnly login cookie with the Socket.IO handshake
+//     by itself, so the sockets are authenticated by exactly the same cookie as the REST API
+//     and there is no second login mechanism, no token in JavaScript, and no CORS to get
+//     wrong. (realtime/index.js does the checking.)
+initRealtime(server)
+console.log('Chat ready (Socket.IO on the same port)')
 
 server.on('error', (error) => {
   if (error.code === 'EADDRINUSE') {

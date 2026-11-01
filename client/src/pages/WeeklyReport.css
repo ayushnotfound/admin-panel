@@ -1,0 +1,129 @@
+/* The weekly report (WeeklyReport.jsx): one calendar week on one screen — and on one sheet of
+   paper, which is what the @media print block at the bottom is for. */
+
+.weekly {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+
+/* Week arrows on the left, Export / Print on the right. Screen only. */
+.weekly-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+}
+
+.weekly-nav,
+.weekly-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+/* The sheet itself: one card holding the whole report, so printing it is one block */
+.weekly-sheet {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+}
+
+.weekly-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--space-3);
+}
+
+.weekly-title {
+  font-size: var(--fs-xl);
+  font-weight: 600;
+}
+
+/* The week in words — the part somebody reads if they read nothing else, so it is a size up
+   from the body text and sits on the sunken panel to mark it as the summary. */
+.weekly-summary {
+  padding: var(--space-3);
+  border-radius: var(--radius);
+  background: var(--surface-sunken);
+  font-size: var(--fs-md);
+  line-height: 1.6;
+}
+
+.weekly-stats {
+  display: grid;
+  /* The same 220px as the Dashboard and Reports, so all three pages break onto a second row
+     at the same window width. */
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: var(--space-3);
+}
+
+/* Four small tables, two by two on a wide screen */
+.weekly-tables {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 320px), 1fr));
+  gap: var(--space-4);
+  align-items: start;
+}
+
+.weekly-table {
+  margin-top: 8px;
+}
+
+.weekly-table th,
+.weekly-table td {
+  padding: 8px 10px;
+}
+
+.weekly-empty {
+  color: var(--text-muted);
+  font-size: var(--fs-sm);
+  padding: 12px 0;
+}
+
+/* What the numbers do and don't include — the small print, literally */
+.weekly-foot {
+  color: var(--text-subtle);
+  font-size: var(--fs-xs);
+  line-height: 1.5;
+}
+
+/* ===== On paper =====
+   This page lives INSIDE the app's frame (unlike the invoice, which is its own route outside
+   it) because flipping through weeks needs the sidebar. So printing has to take the frame off
+   the paper itself: the rail, the header strip and the buttons go, the grid collapses to one
+   column, and the sheet loses the padding and shadow it only needed on glass.
+   Reaching for the shell's class names from a page's stylesheet is a liberty, but the
+   alternative is a route with no navigation on it. */
+@media print {
+  .sidebar,
+  .header,
+  .weekly-toolbar {
+    display: none !important;
+  }
+
+  .layout {
+    display: block;
+  }
+
+  .layout-content {
+    max-width: none;
+    padding: 0;
+  }
+
+  .weekly-sheet {
+    padding: 0;
+    border: none;
+    box-shadow: none;
+    background: none;
+    gap: 16px;
+  }
+
+  /* Keep a table and its heading together rather than splitting one over two pages */
+  .weekly-tables section,
+  .weekly-chart {
+    break-inside: avoid;
+  }
+}

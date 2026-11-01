@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import Pagination from '../components/Pagination'
 import SortHeader from '../components/SortHeader'
 import ListPlaceholder from '../components/ListPlaceholder'
@@ -7,6 +7,7 @@ import { useAuth } from '../context/AuthContext'
 import { useDebouncedValue } from '../hooks/useDebouncedValue'
 import { usePagedList } from '../hooks/usePagedList'
 import { getUsers, deleteUser } from '../api/users'
+import { getTeam } from '../api/team'
 import { nextSort } from '../utils/sorting'
 import './Users.css'
 
@@ -18,12 +19,17 @@ const columns = [
   { key: 'name', label: 'Name', sortable: true },
   { key: 'email', label: 'Email', sortable: true },
   { key: 'role', label: 'Role', sortable: true },
+  // Not sortable: the server sorts by the stored field, which here is an id — sorting people
+  // by their manager's object id would look arbitrary, because it is.
+  { key: 'manager', label: 'Manager' },
   { key: 'status', label: 'Status' },
   { key: 'lastLoginAt', label: 'Last login', sortable: true, firstOrder: 'desc' },
 ]
 
-// Options for the role filter (only for filtering — permissions always come from can())
-const roleFilterOptions = ['admin', 'manager', 'employee', 'viewer']
+// Options for the role filter (only for filtering — permissions always come from can()).
+// Three roles since Phase 18; `viewer` is gone and the server's zod schema refuses it, so an
+// old account that still has that role is found through the unfiltered list, not here.
+const roleFilterOptions = ['admin', 'manager', 'employee']
 
 // "14 Oct 2026" in the user's own format, or "Never"
 const formatDate = (iso) => (iso ? new Intl.DateTimeFormat(undefined, { dateStyle: 'medium' }).format(new Date(iso)) : 'Never')
@@ -31,7 +37,7 @@ const formatDate = (iso) => (iso ? new Intl.DateTimeFormat(undefined, { dateStyl
 function Users() {
   const { user: currentUser, can, assignableRoles, reloadSession } = useAuth()
   const canDelete = can('delete_users')
-  // You can manage someone if you could give out their role (admins: everyone; managers: employees + viewers).
+  // You can manage someone if you could give out their role (admins: everyone; managers: employees).
   // The server applies the very same rule, so these buttons never promise something it would refuse.
   const canManage = (target) => assignableRoles.includes(target.role)
   const canAdd = can('manage_users') && assignableRoles.length > 0
@@ -42,13 +48,34 @@ function Users() {
   const debouncedSearch = useDebouncedValue(search.trim()) // wait until typing pauses
   const [roleFilter, setRoleFilter] = useState('')
   const [statusFilter, setStatusFilter] = useState('')
+  const [managerFilter, setManagerFilter] = useState('')
   const [sort, setSort] = useState({ key: 'name', order: 'asc' })
   const [page, setPage] = useState(1)
+
+  // The managers to offer in the team filter. GET /team answers with the managers for an
+  // admin — which is exactly the list — and with their own employees for a manager, who has
+  // only one team and therefore nothing to filter by. So the filter appears for admins and
+  // quietly doesn't for everybody else, without the browser comparing any role names.
+  const [managers, setManagers] = useState([])
+  useEffect(() => {
+    let ignore = false
+    getTeam()
+      .then(({ members }) => {
+        if (!ignore) setManagers(members.filter((member) => member.role === 'manager'))
+      })
+      .catch(() => {
+        // A filter that couldn't load is not worth an error message over the whole page
+      })
+    return () => {
+      ignore = true
+    }
+  }, [])
 
   const { data, isLoading, error, reload } = usePagedList(getUsers, {
     search: debouncedSearch,
     role: roleFilter,
     status: statusFilter,
+    manager: managerFilter,
     sort: sort.key,
     order: sort.order,
     page,
@@ -132,6 +159,21 @@ function Users() {
               </option>
             ))}
           </select>
+          {managers.length > 0 && (
+            <select
+              className="input list-select"
+              value={managerFilter}
+              onChange={changeFilter(setManagerFilter)}
+              aria-label="Filter by manager"
+            >
+              <option value="">All teams</option>
+              {managers.map((manager) => (
+                <option key={manager.id} value={manager.id}>
+                  {manager.name}
+                </option>
+              ))}
+            </select>
+          )}
           <select className="input list-select" value={statusFilter} onChange={changeFilter(setStatusFilter)} aria-label="Filter by status">
             <option value="">Any status</option>
             <option value="active">Active</option>
@@ -179,6 +221,9 @@ function Users() {
                   </td>
                   <td>{user.email}</td>
                   <td className="capitalize">{user.role}</td>
+                  {/* An em dash rather than an empty cell: a manager and an admin have nobody
+                      above them, which is an answer, not missing data. */}
+                  <td>{user.manager ? user.manager.name : <span className="row-muted">—</span>}</td>
                   <td>
                     <span className={user.isActive ? 'badge badge-up' : 'badge badge-neutral'}>
                       {user.isActive ? 'Active' : 'Inactive'}

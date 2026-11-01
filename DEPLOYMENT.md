@@ -98,11 +98,34 @@ git push
 | | Development (`npm run dev`) | Production (Render) |
 |---|---|---|
 | React | Vite dev server on :5173, proxies `/api` to :5000 | built files served by Express |
+| Chat (Socket.IO) | Vite also proxies `/socket.io` (with `ws: true`) to :5000 | already the same origin — nothing to proxy |
 | Cookies | `HttpOnly`, `SameSite=Strict` | also `Secure` (HTTPS only) |
 | Settings | `server/.env` | Render's *Environment* page |
 | Starter accounts on login page | shown | hidden (unless `VITE_SHOW_STARTER_ACCOUNTS=true`) |
 | `npm run seed` | allowed | refused (it would wipe real data) |
 | Proxy | none | `trust proxy` = 1, so the rate limit sees real visitor IPs |
+
+## The chat and running more than one copy
+
+The chat's live connection shares the web service's own port, so there is nothing extra to
+deploy, no second URL, and no WebSocket settings to fill in. Render's free plan runs **one**
+instance, which is what the current design assumes:
+
+- **Who is online** is kept in that one process's memory (`server/src/realtime/presence.js`).
+  It is deliberately not in the database — it is a fact about this minute, and writing it
+  down would leave everybody mysteriously "online" for ever after a restart.
+- **A live message** is sent to the sockets connected to that same process.
+
+If the service is ever scaled to two or more instances, both of those break quietly: each
+copy would only know about its own half of the staff, and a message sent to somebody
+connected to the other copy would never arrive. That is the point — and *only* that point —
+at which to add the **Socket.IO Redis adapter** (`@socket.io/redis-adapter` plus a Redis
+instance), which lets the copies pass events to each other. Adding it before then is a
+second thing to run, pay for and monitor for no benefit.
+
+Note also that Render's free plan **sleeps** a service that has had no traffic for a while.
+A sleeping service has no sockets, so the chat is live again a few seconds after the next
+visit wakes it.
 
 ## Trying the production build on your own PC
 

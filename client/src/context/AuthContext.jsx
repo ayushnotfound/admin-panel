@@ -84,6 +84,10 @@ export function AuthProvider({ children }) {
 
   const value = {
     user: session?.user ?? null,
+    // Who you report to, straight from the session (Phase 19): an employee's manager, or null
+    // for a manager or an admin. It is next to `user` rather than inside it because the
+    // server resolves it — `user.manager` in the database is only an id.
+    manager: session?.manager ?? null,
     assignableRoles: session?.assignableRoles ?? [], // roles this user may give to others
     isLoading,
     login,

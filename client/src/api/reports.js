@@ -12,8 +12,18 @@ export function getReports(params) {
   return apiFetch(`/reports${toQueryString(params)}`)
 }
 
+// One calendar week, Monday to Sunday (Phase 22).
+// params: { week: '2026-W44' } — left out, the server answers for the week we are in.
+// → { week, summary, previous, daily, topProducts, byStaff, byCategory, needsReorder? }
+// `needsReorder` only comes with the CURRENT week: an empty shelf is a fact about today, not
+// about a week that is over.
+export function getWeeklyReport(params) {
+  return apiFetch(`/reports/weekly${toQueryString(params)}`)
+}
+
 // The downloads. Each one saves a file; they need the `export_data` permission, so only call
 // them behind can('export_data'). The server picks the file name ("orders-2026-10-31.csv").
 export const downloadOrdersCsv = (params) => apiDownload(`/reports/orders.csv${toQueryString(params)}`)
 export const downloadProductsCsv = (params) => apiDownload(`/reports/products.csv${toQueryString(params)}`)
 export const downloadCustomersCsv = (params) => apiDownload(`/reports/customers.csv${toQueryString(params)}`)
+export const downloadWeeklyCsv = (params) => apiDownload(`/reports/weekly.csv${toQueryString(params)}`)

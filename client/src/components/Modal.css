@@ -3,20 +3,42 @@
   width: min(460px, calc(100% - 32px));
   max-height: calc(100vh - 32px);
   border: 1px solid var(--border);
-  border-radius: var(--radius);
-  background: var(--surface);
+  border-radius: var(--radius-lg);
+  background: var(--glass-bg);
   color: var(--text);
   padding: 0; /* padding lives on .modal-body, so clicks on the edge = backdrop */
-  box-shadow: 0 20px 40px rgba(0, 0, 0, 0.25);
+  /* A pop-up is the nearest thing to the viewer, so it carries the deepest
+     shadow in the app plus a faint violet halo — the accented card's trick,
+     turned down. */
+  box-shadow: var(--glass-shadow), 0 0 0 1px var(--primary-soft), inset 0 1px 0 var(--glass-highlight);
+  -webkit-backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-saturate));
+  backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-saturate));
+  /* The entrance: 140ms of fading up from 4px below, 2% small. Short enough to
+     read as the pop-up ARRIVING rather than as an animation to sit through.
+     The reduced-motion block in index.css cuts it to nothing. */
+  animation: modal-in 0.14s ease-out;
+}
+
+@keyframes modal-in {
+  from {
+    opacity: 0;
+    transform: translateY(4px) scale(0.98);
+  }
 }
 
 .modal-wide {
   width: min(680px, calc(100% - 32px));
 }
 
-/* The dark layer behind the dialog (built into <dialog>) */
+/* The dark layer behind the dialog (built into <dialog>).
+   Blurring it as well as dimming it is what makes a pop-up feel like a sheet of
+   glass held in front of the page rather than a box sitting on top of it. */
 .modal::backdrop {
-  background: rgba(0, 0, 0, 0.45);
+  /* Near-black rather than neutral black, so the page behind cools into the
+     same palette as everything else instead of going grey. */
+  background: var(--scrim);
+  -webkit-backdrop-filter: blur(4px);
+  backdrop-filter: blur(4px);
 }
 
 .modal-body {
@@ -27,5 +49,7 @@
 }
 
 .modal-title {
-  font-size: 1.2rem;
+  font-size: var(--fs-lg);
+  font-weight: 650;
+  letter-spacing: -0.01em;
 }

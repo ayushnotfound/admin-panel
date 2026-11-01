@@ -3,14 +3,19 @@ import { createContext, useContext, useEffect, useState } from 'react'
 // 1. Create the context (an empty "shared box" for the theme)
 const ThemeContext = createContext(null)
 
-// Decide the starting theme:
-// saved choice in localStorage → otherwise the computer's own light/dark setting
+// Decide the starting theme: a saved choice wins; otherwise DARK.
+//
+// It used to fall back to the computer's own light/dark setting. The app now has
+// a look of its own — the black-and-purple design — and someone opening it on a
+// light-mode laptop should still see the dashboard as it was designed, so dark
+// is the default and the toggle (saved below) is how you leave it.
+//
+// Keep this in step with `client/public/theme-init.js`, which does the same
+// thing a moment earlier to stop a white flash on refresh.
 function getInitialTheme() {
   const saved = localStorage.getItem('theme')
   if (saved === 'light' || saved === 'dark') return saved
-
-  const prefersDark = window.matchMedia('(prefers-color-scheme: dark)').matches
-  return prefersDark ? 'dark' : 'light'
+  return 'dark'
 }
 
 // 2. The Provider holds the real value and shares it with every component inside it

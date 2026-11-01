@@ -1,6 +1,13 @@
 import { Router } from 'express'
 import { z } from 'zod'
-import { getReports, exportOrders, exportProducts, exportCustomers } from '../controllers/reportsController.js'
+import {
+  getReports,
+  getWeeklyReport,
+  exportOrders,
+  exportProducts,
+  exportCustomers,
+  exportWeekly,
+} from '../controllers/reportsController.js'
 import { requireAuth } from '../middleware/requireAuth.js'
 import { requirePermission } from '../middleware/requirePermission.js'
 import { validate } from '../middleware/validate.js'
@@ -42,6 +49,17 @@ const exportProductsSchema = z.object({
 
 const exportCustomersSchema = z.object({ from: dateField.optional(), to: dateField.optional() })
 
+// A calendar week, ISO 8601 style: "2026-W44" (Phase 22). Left out = the week we are in.
+// The regex only says it LOOKS like a week; whether that week exists is utils/weeks.js's job
+// (most years have 52, some have 53), and it answers with a 400 of its own.
+const weekSchema = z.object({
+  week: z
+    .string()
+    .trim()
+    .regex(/^\d{4}-W(0[1-9]|[1-4]\d|5[0-3])$/, 'Use a week like 2026-W44')
+    .optional(),
+})
+
 // All URLs here start with /api/reports (see app.js)
 const router = Router()
 router.use(requireAuth)
@@ -49,6 +67,10 @@ router.use(requireAuth)
 // Reading the reports needs the same permission as the Dashboard: they answer the same kind of
 // question. Downloading a FILE of the raw rows is a step further, so it has its own permission.
 router.get('/', requirePermission('view_reports'), validate({ query: rangeSchema }), getReports)
+// The weekly report. Same permission as the rest of Reports — it is shop-wide for everybody
+// who may read the numbers, and the file of it needs `export_data` like the others.
+router.get('/weekly', requirePermission('view_reports'), validate({ query: weekSchema }), getWeeklyReport)
+router.get('/weekly.csv', requirePermission('export_data'), validate({ query: weekSchema }), exportWeekly)
 router.get('/orders.csv', requirePermission('export_data'), validate({ query: exportOrdersSchema }), exportOrders)
 router.get('/products.csv', requirePermission('export_data'), validate({ query: exportProductsSchema }), exportProducts)
 router.get('/customers.csv', requirePermission('export_data'), validate({ query: exportCustomersSchema }), exportCustomers)

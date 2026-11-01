@@ -6,6 +6,8 @@
 // website — inline scripts are blocked, because that's exactly how most injected attacks run.
 ;(function () {
   const savedTheme = localStorage.getItem('theme')
-  const prefersDark = window.matchMedia('(prefers-color-scheme: dark)').matches
-  document.documentElement.dataset.theme = savedTheme || (prefersDark ? 'dark' : 'light')
+  // Dark is this app's OWN look — the black-and-purple design is what it was
+  // drawn for — so it is the default rather than "whatever the computer uses".
+  // A choice already made with the toggle still wins, every time.
+  document.documentElement.dataset.theme = savedTheme === 'light' ? 'light' : 'dark'
 })()

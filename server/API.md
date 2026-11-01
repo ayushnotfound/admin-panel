@@ -68,33 +68,117 @@ List endpoints take `?page=1&limit=20` (`limit` is 1–100, default 20) and retu
 
 ## 2. Roles and permissions
 
-There are 4 roles, ranked from lowest to highest: **viewer (1) < employee (2) < manager (3) < admin (4)**. The server decides what each role may do. React only *asks* (`can('...')`) and hides buttons, and the server checks again on every request.
+There are 3 roles, ranked from lowest to highest: **employee (1) < manager (2) < admin (3)**. The server decides what each role may do. React only *asks* (`can('...')`) and hides buttons, and the server checks again on every request.
 
-| Permission | What it unlocks | Admin | Manager | Employee | Viewer |
-|---|---|:-:|:-:|:-:|:-:|
-| `view_reports` | Dashboard | ✅ | ✅ | ✅ | ✅ |
-| `view_products` | Products list | ✅ | ✅ | ✅ | ✅ |
-| `manage_products` | Add / edit / archive products | ✅ | ✅ | | |
-| `adjust_stock` | Change stock with a reason: deliveries, damage, losses, shelf counts | ✅ | ✅ | ✅ | |
-| `view_orders` | Orders and Customers lists | ✅ | ✅ | ✅ | ✅ |
-| `create_orders` | New order | ✅ | ✅ | ✅ | |
-| `update_orders` | Move an order forward (pending → paid → shipped → delivered) | ✅ | ✅ | ✅ | |
-| `cancel_orders` | Cancel an order (puts the stock back) | ✅ | ✅ | | |
-| `manage_returns` | Take a return on a delivered order and refund it | ✅ | ✅ | | |
-| `manage_discounts` | Create & edit discount codes | ✅ | ✅ | | |
-| `export_data` | Download the CSV exports | ✅ | ✅ | | |
-| `view_users` | Users list | ✅ | ✅ | | |
-| `manage_users` | Add / edit / deactivate users, reset passwords | ✅ | ✅ | | |
-| `delete_users` | Delete a user permanently | ✅ | | | |
-| `view_activity` | Activity log (who did what, and when) | ✅ | | | |
-| `manage_settings` | Settings page | ✅ | | | |
+> **The `viewer` role was removed in Phase 18.** It can no longer be created or assigned, but accounts that had it still exist — see *Legacy viewer accounts* at the end of this section.
+
+| Permission | What it unlocks | Admin | Manager | Employee |
+|---|---|:-:|:-:|:-:|
+| `view_reports` | Dashboard | ✅ | ✅ | ✅ |
+| `view_products` | Products list | ✅ | ✅ | ✅ |
+| `manage_products` | Add / edit / archive products | ✅ | ✅ | |
+| `adjust_stock` | Change stock with a reason: deliveries, damage, losses, shelf counts | ✅ | ✅ | ✅ |
+| `view_orders` | Orders and Customers lists (seeing a customer record included) | ✅ | ✅ | ✅ |
+| `create_orders` | New order | ✅ | ✅ | ✅ |
+| `update_orders` | Move an order forward (pending → paid → shipped → delivered) | ✅ | ✅ | ✅ |
+| `cancel_orders` | Cancel an order (puts the stock back) | ✅ | ✅ | |
+| `manage_returns` | Take a return on a delivered order and refund it | ✅ | ✅ | |
+| `manage_customers` | Add, edit & delete customer **records** (section 10) | ✅ | ✅ | ✅ |
+| `manage_discounts` | Create & edit discount codes | ✅ | ✅ | |
+| `export_data` | Download the CSV exports | ✅ | ✅ | |
+| `view_users` | Users list | ✅ | ✅ | |
+| `manage_users` | Add / edit / deactivate users, reset passwords | ✅ | ✅ | |
+| `delete_users` | Delete a user permanently | ✅ | | |
+| `view_activity` | Activity log (who did what, and when) | ✅ | | |
+| `create_chat_groups` | Start a group chat (section 16) | ✅ | ✅ | |
+| `manage_settings` | Settings page | ✅ | | |
 
 **Rules for managing users** (checked on the server):
-1. **Rank:** you can only manage users ranked **below** you, and only give out roles below your own. **Admins** are the exception: they can manage everyone, including other admins. So a manager can only add, edit or deactivate employees and viewers.
+1. **Rank:** you can only manage users ranked **below** you, and only give out roles below your own. **Admins** are the exception: they can manage everyone, including other admins. So a manager can only add, edit or deactivate employees — and, since Phase 19, **only the employees on their own team** (`403` `"You can only manage your own team"`). That covers renaming, deactivating, resetting a password and deleting: a manager runs a team, they don't run the shop.
 2. **Not yourself:** nobody can change their own role, deactivate themselves or delete themselves from the Users page. Your own name, phone and password are changed through `/auth/me` and `/auth/change-password`.
 3. **Last admin:** the last *active* admin can't be demoted, deactivated or deleted, so the system can never be left without an admin.
 
 `assignableRoles` in the session (below) is the list of roles you're allowed to hand out under rule 1.
+
+### Teams: who reports to whom
+
+Phase 19 gave the shop a shape: **admin → managers → employees**.
+
+| Role | `manager` | Why |
+|---|---|---|
+| employee | **exactly one**, an active manager | Everybody has somebody to report to, and every order has a team it belongs to (Phase 21 leans on this) |
+| manager | **none** | Managers report to the admin, which is the one relationship that needs no field |
+| admin | **none** | Nobody above them |
+
+The field holds a **reference**, not a copy: `manager: ObjectId`. This is the one place in the
+app that deliberately breaks the "copy the name onto the record" convention used by orders and
+stock movements — those are receipts of something that happened, while a reporting line is a
+*current* fact, and a copied name would quietly go stale the day the manager is renamed. The
+name is resolved when it is read.
+
+**The rules, all checked on the server:**
+
+1. A manager reference must point to a user who is **active** and whose role is **manager**.
+   Anything else is a `400` on `managerId`.
+2. Nobody is their own manager (`400`), and no chain deeper than admin → manager → employee
+   exists, because only employees may have a manager at all.
+3. **An admin** assigns and moves freely. **A manager** creating an employee gets themselves
+   as the manager automatically and may not name anybody else (`403`); they cannot move an
+   employee to another team, and cannot clear a manager.
+4. A **role change moves somebody between levels**, so the hierarchy moves with it:
+   promoting an employee to manager clears their `manager`; demoting a manager to employee
+   requires a `managerId` in the same request (`400` without one).
+5. A manager who still has employees **cannot be deactivated, demoted or deleted** — `409`
+   `"Move their 4 employees first."` The admin reassigns the team first. (Deleting the
+   manager would leave their employees pointing at nobody; deactivating them would leave a
+   team reporting to somebody who can't log in.)
+
+### `GET /team`
+Permission: none beyond being logged in — everybody is entitled to know who they report to.
+
+`200` → `{ "manager": { id, name, email, phone, role } | null, "members": [user], "counts": { "members": 6 } }`
+
+What is in it depends on who asks, which is why it is one endpoint and not three:
+
+| Role | `manager` | `members` |
+|---|---|---|
+| employee | their manager (or `null` if they have not been assigned one yet) | `[]` — an employee has no team under them |
+| manager | `null` (they report to the admin) | their own employees, active and inactive, by name |
+| admin | `null` | every **manager**, by name — the admin's "team" is the managers |
+
+An employee's own `GET /team` is the only way they can see somebody else's details, and it is
+deliberately narrow: one person, the one they report to.
+
+### Legacy viewer accounts
+
+`viewer` used to be a fourth, read-only role. It was removed in Phase 18, but the accounts
+that had it were **deactivated, not deleted** — their orders, stock movements and activity
+entries name them, and deleting the user would leave that history pointing at nobody.
+
+So the role still exists in the database and nowhere else:
+
+| Where | What happens |
+|---|---|
+| `POST /users`, `PATCH /users/:id` with `role: "viewer"` | **400** `errors.role` `"Choose a valid role"` — zod only accepts the three real roles |
+| `assignableRoles` in the session | never contains it, so it is in no dropdown |
+| `permissionsFor('viewer')` | `[]` — a legacy account can do nothing at all |
+| `POST /auth/login` as a legacy account | **403** `"This account type is no longer supported. Ask an admin to give you a role."` — before any password is accepted as valid, so it cannot be used as a way in |
+| An access token for a legacy account | **401** on every request (`requireAuth` refuses an unsupported role, so a session opened before the upgrade dies at its next request) |
+| `GET /users` | they are **still listed**, showing `viewer`, deactivated — an admin can see them and convert them to a real role |
+| `GET /users?role=viewer` | **400** — the filter takes only real roles; the unfiltered list is how you find them |
+| Managing one | admins only: a legacy role is in nobody's `assignableRoles`, and `ensureCanManage` makes an explicit exception for admins so these accounts aren't stranded |
+
+**The migration** (run once, by hand, safe to repeat):
+
+```bash
+npm run migrate -w server -- remove-viewers
+```
+
+It deactivates every account whose role is `viewer` and bumps each one's `tokenVersion`, which
+revokes their refresh tokens the same way an admin deactivating somebody does. It touches
+nothing else: no other user, no order, no activity entry, and never the role itself. Running
+it twice changes nothing the second time — it only matches accounts that are still active —
+and it prints what it did.
 
 ---
 
@@ -126,10 +210,16 @@ Login, `GET /auth/me`, `PATCH /auth/me` and change-password all return this:
     "createdAt": "2026-10-14T09:00:00.000Z",
     "updatedAt": "2026-10-14T09:30:00.000Z"
   },
+  "manager": null,
   "permissions": ["view_reports", "view_products", "manage_products", "..."],
-  "assignableRoles": ["admin", "manager", "employee", "viewer"]
+  "assignableRoles": ["admin", "manager", "employee"]
 }
 ```
+
+`manager` is `{ id, name, email }` for an **employee** and `null` for a manager or an admin
+(who report to nobody) — so the browser knows who you report to without asking a second
+endpoint. It sits next to `user` rather than inside it because it is a *resolved* value, not a
+stored field: `user.manager` in the database is just an id.
 
 A user object **never** contains the password hash or `tokenVersion`.
 
@@ -222,27 +312,51 @@ The user object looks like `session.user` above. Text is sorted ignoring capital
 ### `GET /users`
 Permission: `view_users`.
 
-Query: `search` (matches name or email), `role`, `status` (`active` | `inactive`), `sort` (`name` | `email` | `role` | `createdAt` | `lastLoginAt`, default `name`), `order` (`asc` | `desc`), `page`, `limit`.
+Query: `search` (matches name or email), `role`, `status` (`active` | `inactive`), `manager` (a manager's id — whose team to show), `sort` (`name` | `email` | `role` | `createdAt` | `lastLoginAt`, default `name`), `order` (`asc` | `desc`), `page`, `limit`.
+
+**Who you see depends on who you are** (Phase 19): an **admin** sees everybody; a **manager**
+sees themselves and their own employees, and nothing of another manager's team — the filter is
+applied in the database query, so there is no page size or search term that reaches past it.
+`manager` narrows that further; a manager asking about another manager's team gets their own
+scope back, which is an empty list.
+
+Each user carries `manager: { id, name, email } | null`, resolved from the reference (one
+`populate`, not a stored copy).
 
 `200` → list of users.
 
 ### `POST /users`
 Permission: `manage_users` + rank rule.
 
-Request: `{ "name": "Ella Employee", "email": "ella@demo.com", "role": "employee", "phone": "" }`
+Request: `{ "name": "Ella Employee", "email": "ella@demo.com", "role": "employee", "phone": "", "managerId": "6710…a002" }`
+
+`managerId` follows the hierarchy rules above:
+
+| Creator | Role being created | `managerId` |
+|---|---|---|
+| admin | `employee` | **required** — `400` `errors.managerId` `"Choose a manager"` |
+| admin | `manager` / `admin` | must be absent — `400` if sent |
+| manager | `employee` | **ignored, and set to the creator**. Naming somebody else is a `403` |
+| manager | anything else | `403` (rank rule) |
 
 `201` → `{ "user": { ... }, "temporaryPassword": "Kq7-mPz2-Xw9" }`. The server **generates** the temporary password and shows it **only this once**. The creator passes it on, and the new user must change it at first login.
 
-Errors: `400` fields, `403` role not allowed for you, `409` `"That email is already in use"`.
+Errors: `400` fields, `403` role or manager not allowed for you, `409` `"That email is already in use"`.
 
 ### `PATCH /users/:id`
-Permission: `manage_users` + all three rules.
+Permission: `manage_users` + all three rules + the hierarchy rules.
 
-Request (all optional): `{ "name", "email", "phone", "role", "isActive" }`
+Request (all optional): `{ "name", "email", "phone", "role", "isActive", "managerId" }`
 
 `200` → `{ "user": { ... } }`. Deactivating someone ends their session on their next request and cancels their refresh tokens, so after being reactivated they must log in again. Admins may edit their *own* name, email and phone here, but not their role or status.
 
-Errors: `403` (`"You can only manage employees and viewers"`, `"You can't give someone the manager role"`, `"You can't change your own role"`, `"You can't deactivate yourself"`), `404` (unknown or malformed id), `409` (`"The last active admin must stay an active admin"`, `"That email is already in use"`).
+**Moving somebody between teams** is `managerId`, and it is an **admin-only** field: a manager
+may edit their own employees but not hand them to somebody else (`403`). A successful move
+writes its own activity entry, `user.manager_changed`, with the two names (section 11) — it is
+not folded into `user.updated`, because "Ella moved from Max to Priya" is the thing somebody
+reading the log wants to see, not a pair of object ids.
+
+Errors: `403` (`"You can only manage employees"`, `"You can't give someone the manager role"`, `"You can't change your own role"`, `"You can't deactivate yourself"`, `"Only an admin can move somebody to another manager"`), `404` (unknown or malformed id), `409` (`"The last active admin must stay an active admin"`, `"That email is already in use"`, `"Move their 4 employees first."`), `400` (`errors.managerId`: `"Choose a manager"`, `"That person isn't an active manager"`, `"Somebody can't be their own manager"`, `"Only employees have a manager"`).
 
 ### `POST /users/:id/reset-password`
 Permission: `manage_users` + rank rule. Not for yourself (`403 "To change your own password, use My profile"`).
@@ -253,6 +367,13 @@ Permission: `manage_users` + rank rule. Not for yourself (`403 "To change your o
 Permission: `delete_users`. You can't delete yourself (`403 "You can't delete your own account"`) or the last active admin (`409`). **Deactivating is usually better**, because orders keep pointing at the person.
 
 `204`. Errors: `403`, `404`, `409`.
+
+### `GET /team`
+Permission: none beyond being logged in. Documented with the hierarchy in section 2 — what
+comes back depends on whether you are an employee (your manager), a manager (your employees)
+or an admin (the managers).
+
+`200` → `{ "manager": { id, name, email, phone, role } | null, "members": [user], "counts": { "members": 6 } }`
 
 ---
 
@@ -278,6 +399,8 @@ Permission: `delete_users`. You can't delete yourself (`403 "You can't delete yo
 **Running low** means `stock <= reorderLevel` (each product has its own level, default 5: three laptops left is fine, three cables is not). Out of stock (`stock: 0`) counts as running low too.
 
 **Stock only changes with a reason.** After a product is created, its `stock` can't be edited directly: orders take and return it, and people use `POST /products/:id/adjust-stock`. Every change is saved as a **stock movement** (below), so a product's movements always add up to its stock, like the lines of a bank statement add up to the balance.
+
+A **manager who still has employees** can't be deleted either: `409` `"Move their 4 employees first."` Deleting them would leave their team pointing at a user who no longer exists.
 
 ### `GET /products`
 Permission: `view_products`.
@@ -507,54 +630,102 @@ Logs `order.returned` (section 11).
 ### `GET /dashboard`
 Permission: `view_reports`. Cancelled orders are left out of every number. Months are calendar months in UTC.
 
+**There are three dashboards behind this one endpoint** (Phase 21), and the **server** decides which one you get from who is asking — there is no parameter, so there is nothing to tamper with. It says which it chose in `scope`:
+
+| `scope` | Who gets it | What the numbers cover |
+|---|---|---|
+| `own` | an employee | the orders **they** took |
+| `team` | a manager | the orders **they or their employees** took |
+| `shop` | an admin | everything |
+
+It is the **same pipeline** every time, with one extra `$match` on `createdBy.id` (`scopeFor` / `scopedOrders` in `utils/scope.js` — the same three-way split as `GET /team` and as the Users list's filter). An order belongs to a team through **who took it, looked up now**: move somebody to another team and their past orders move with them, because "how is my team doing" is a question about today. What is *not* scoped is `lowStock` — an empty shelf is the shop's problem, and the person who unpacks the delivery is usually the employee.
+
+The **Reports page (section 13) stays shop-wide for everybody**, on purpose: scoping the dashboard is about *relevance* when you open the app in the morning, not about hiding the shop's numbers (the Phase 16 decision — everyone may read them on screen, only `export_data` lets a file of them leave the building).
+
 ```json
 {
+  "scope": "team",
   "stats": {
-    "users":        { "value": 23,     "change": 9.5 },
-    "itemsSold":    { "value": 69,     "change": 38 },
     "revenueCents": { "value": 879414, "change": 43.3 },
-    "orders":       { "value": 28,     "change": null }
+    "orders":       { "value": 28,     "change": null },
+    "itemsSold":    { "value": 69,     "change": 38 },
+    "teamSize":     { "value": 6,      "change": null }
   },
   "monthly": [
     { "month": "2025-11", "label": "Nov", "orders": 24, "revenueCents": 1520000, "itemsSold": 52 }
+  ],
+  "team": [
+    { "id": "...", "name": "Ella Employee", "role": "employee", "isActive": true, "isYou": false,
+      "lastLoginAt": "2026-11-01T08:12:00.000Z", "orders": 24, "itemsSold": 41, "revenueCents": 198000 }
   ],
   "lowStock": [ { "id": "...", "name": "Mini PC", "sku": "PC-MINI", "stock": 0, "reorderLevel": 3, "...": "..." } ],
   "recentOrders": [ { "id": "...", "orderNumber": "ORD-01543", "...": "..." } ]
 }
 ```
 
-- `revenueCents` and `itemsSold` are **net**: money paid back and items that came back (section 8) are subtracted. A refund counts against the month of the **order**, not the month it was paid back, so each month keeps showing what the shop really earned from the orders it took.
+- `revenueCents` and `itemsSold` are **net**: money paid back and items that came back (section 8) are subtracted. A refund counts against the month of the **order**, not the month it was paid back, so each month keeps showing what was really earned from the orders it took.
 - `itemsSold`, `revenueCents` and `orders` cover **this month so far**. `change` compares them with the **same days of last month**, so on the 14th, Oct 1–14 is compared with Sep 1–14 and a half-finished month doesn't look like a drop. It is rounded to 1 decimal, and `null` when last month had nothing to compare with.
-- `users` is the number of active accounts. Its `change` is the % growth since the 1st of this month.
-- `monthly` always has **12 entries**, from oldest to newest, ending with the current month. Months with no orders appear with zeros.
-- `lowStock` lists at most 5 active products that are running low (`stock <= reorderLevel`, section 7), lowest stock first. `recentOrders` is the 5 newest orders (all statuses).
+- **The fourth stat depends on the scope, and a stat that isn't sent simply isn't shown.** `users` (`shop` only) is the number of active accounts, with its growth since the 1st of this month. `teamSize` (`team` only) counts the manager's employees **plus themselves**, and has no `change` — a team's size has no sensible percentage.
+- `monthly` always has **12 entries**, from oldest to newest, ending with the current month. Months with no orders appear with zeros. It is scoped like everything else, so an employee's charts are their own.
+- `team` is sent **only** for `scope: 'team'`. One row per person, **busiest first** (ties by name), and built from the team rather than from the orders — so somebody who took nothing this month is still listed, with zeros, instead of quietly dropping off their manager's dashboard. The manager's own row carries `isYou: true`, which is what makes the rows add up to the totals above them. A **deactivated** employee stays on the list (`isActive: false`): the work they did still counts for the team. `lastLoginAt` is included here but **not** in `GET /team`, because there the asker may be an employee looking at their manager, while here it is a manager looking at their own team — people they already see a "Last login" column for on the Users page.
+- `lowStock` lists at most 5 active products that are running low (`stock <= reorderLevel`, section 7), lowest stock first. `recentOrders` is the 5 newest orders **in scope** (all statuses — a cancelled order is news too).
 
 ---
 
 ## 10. Customers
 
-There is **no customers collection**. Every order keeps its own copy of the customer, like a receipt, and this endpoint builds the customer list from those copies: all orders with the same email address belong to one customer.
+A customer has **two halves**, and the API keeps them apart on purpose:
+
+| | Where it comes from | Who writes it |
+|---|---|---|
+| **The orders half** — `orderCount`, `spentCents`, `firstOrderAt`, `lastOrderAt` | Added up from the orders themselves, on every request. All orders with the same email address are one customer. | Nobody. It is worked out. |
+| **The record half** — `record`: company, address, how we met them, notes | The `customers` collection (Phase 20) | A person, through the endpoints below |
+
+Each half can be missing:
+
+- Somebody who bought something and gave an email appears here from their **first order**, with `record: null`. That was the whole of this page before Phase 20, and it still works exactly that way.
+- A record with **no orders yet** is a **lead** — somebody we have spoken to but who hasn't bought anything. A pile of receipts can't hold such a person, which is the reason the collection exists at all.
+
+So **`status` is not stored anywhere**: it is `orderCount > 0 ? "customer" : "lead"`, worked out per request. A stored status would be a second copy of something the orders already know, and a copy is a thing that can disagree with what it was copied from.
 
 ```json
 {
   "email": "sarah.lee@example.com",
-  "name": "Sarah Lee",
+  "name": "Dr Sarah Lee",
   "phone": "+1 555 4821",
+  "status": "customer",
   "orderCount": 7,
   "spentCents": 41286,
   "firstOrderAt": "2025-11-03T10:12:00.000Z",
-  "lastOrderAt": "2026-10-09T15:40:00.000Z"
+  "lastOrderAt": "2026-10-09T15:40:00.000Z",
+  "record": {
+    "id": "6710...",
+    "name": "Dr Sarah Lee",
+    "email": "sarah.lee@example.com",
+    "phone": "+1 555 4821",
+    "company": "Lee Dental Practice",
+    "address": { "line1": "14 Fairfax Street", "line2": "", "city": "Bristol", "postcode": "BS1 3DB", "country": "United Kingdom" },
+    "source": "referral",
+    "notes": "Prefers a call before delivery",
+    "createdBy": { "id": "...", "name": "Ella Employee" },
+    "createdAt": "2025-11-05T09:20:00.000Z",
+    "updatedAt": "2026-06-02T11:02:00.000Z"
+  }
 }
 ```
 
-- The **email is the customer's identity** (there is no `id`). Orders without an email (walk-in sales) belong to nobody and aren't listed.
-- `name` comes from the customer's **newest** order, and `phone` from their newest order **that has one**, so a corrected spelling or a new number shows up after their next order.
+- The **email is the customer's identity**. A customer has no `id` of its own (the record does, and that is the id the write endpoints take). Orders without an email (walk-in sales) belong to nobody and aren't listed.
+- `name` and `phone` come from the **record** when there is one — somebody is keeping those up to date — and otherwise from the orders: the name from the **newest** order, the phone from the newest order **that has one**. A record with an empty phone still falls back to the orders.
 - `orderCount` counts every order, cancelled ones too. `spentCents` leaves cancelled orders out, like the dashboard.
+- `source` is one of `walk_in` | `referral` | `website` | `phone` | `other` (`CUSTOMER_SOURCES` in `models/Customer.js`). The **wording** lives in `client/src/utils/customers.js`, like the stock and return reasons.
+- `notes` are for colleagues: they are on no invoice and in no CSV export.
 
 ### `GET /customers`
-Permission: `view_orders`. The page shows nothing the Orders list doesn't already show to the same people, so it has no permission of its own.
+Permission: `view_orders`. The page shows nothing the Orders list doesn't already show to the same people, so **seeing** customers has no permission of its own.
 
-Query: `search` (name or email, contains), `email` (exact match, ignoring capitals: at most one customer), `sort` (`name` | `orderCount` | `spentCents` | `lastOrderAt`, default `lastOrderAt`), `order` (default `desc`), `page`, `limit`.
+Query: `search` (name or email, contains — it finds leads too), `email` (exact match, ignoring capitals: at most one customer, with their record), `status` (`lead` | `customer`), `sort` (`name` | `orderCount` | `spentCents` | `lastOrderAt` | `createdAt`, default `lastOrderAt`), `order` (default `desc`), `page`, `limit`.
+
+`createdAt` is when the **record** was written down (`null` for somebody known only from their orders). A lead has no `lastOrderAt`, so under the default sort leads come **after** everybody who has ordered.
 
 `200` → a list of customers, plus `ordersWithoutEmail`: how many orders (in the whole shop, not just this search) have no email and so aren't counted for any customer.
 
@@ -563,6 +734,27 @@ Query: `search` (name or email, contains), `email` (exact match, ignoring capita
 ```
 
 To list one customer's orders, use `GET /orders?customerEmail=...`.
+
+### `POST /customers`
+Permission: **`manage_customers`** (admins, managers **and employees** — the person at the counter is the one who hears "my new number is…", and who writes down somebody who hasn't bought anything yet).
+
+Body: `name` and `email` are required; `phone`, `company`, `source`, `notes` and `address` (five optional parts) are not. The email is trimmed and lower-cased, so it can meet the copy on an order.
+
+`201` → `{ customer }` (the record). A second record for the same email is a **`409`** with `errors.email`: two records for one person would both claim their orders.
+
+Nothing else in the app creates a record. Placing an order for a new email address does **not** write one — an order already carries its own copy of the customer, and a record is something a person decides to keep.
+
+### `PATCH /customers/:id`
+Permission: `manage_customers`. Everything optional — send only what changes. `address` replaces **the whole address** (all five parts together), so a part left out is cleared, exactly like an order's shipping address.
+
+**The email can't be changed** — `400` `"An email can't be changed: it's what joins the record to their orders. Add a new record instead."` It is the only thing joining the record to the orders, and changing it here wouldn't move them; it would quietly cut the record loose. (Like a discount code, which can't be renamed.)
+
+`200` → `{ customer }`.
+
+### `DELETE /customers/:id`
+Permission: `manage_customers`. `204` → nothing.
+
+This deletes the **record**, not the customer. The orders are untouched, so somebody who has bought something stays on the page, worked out from their orders again, as before Phase 20. A lead has no orders, so their row really does disappear — there was nothing else to them.
 
 ---
 
@@ -595,6 +787,7 @@ Every change made through the API leaves an **entry**: who did what, to what, an
 |---|---|---|---|
 | `users` | `user.created` | the new user | `role`, `email` (from `null`) |
 | `users` | `user.updated` | the user | any of `name`, `email`, `phone`, `role`, `isActive` |
+| `users` | `user.manager_changed` | the employee who moved | `manager` (the two managers' **names**, or `null` when they had none) |
 | `users` | `user.password_reset` | the user | none |
 | `users` | `user.deleted` | the user (copied before deleting) | none |
 | `products` | `product.created` | the product | `priceCents`, `stock` (from `null`) |
@@ -604,6 +797,9 @@ Every change made through the API leaves an **entry**: who did what, to what, an
 | `orders` | `order.status_changed` | the order | `status` |
 | `orders` | `order.updated` | the order | any of `shippingAddress` (as one readable line), `paymentMethod`, `trackingNumber`, `carrier`, `notes` |
 | `orders` | `order.returned` | the order | `refundedCents` and `returnedCount` (the running totals, from → to, so one return's amount is the difference), then `reason`, `restocked` and, if one was typed, `note` (from `null`) |
+| `customers` | `customer.created` | the record (`label` = the customer's name) | `email`, `source` (from `null`) |
+| `customers` | `customer.updated` | the record | any of `name`, `phone`, `company`, `source`, `notes`, and `address` as one readable line |
+| `customers` | `customer.deleted` | the record (copied before deleting) | none |
 | `account` | `account.signed_in` | yourself | none |
 | `account` | `account.password_changed` | yourself | none |
 | `account` | `account.profile_updated` | yourself | `name` and/or `phone` |
@@ -616,7 +812,7 @@ Stock that changes **because of an order** (taken when it's created, put back wh
 ### `GET /activity`
 Permission: `view_activity` (admins only: the log also shows what every admin did).
 
-Query: `area` (`users` | `products` | `orders` | `account` | `settings` | `discounts`), `search` (the person's name or the target's label, contains), `from` / `to` (`YYYY-MM-DD` in UTC; `to` includes the whole day), `page`, `limit`. Always newest first.
+Query: `area` (`users` | `products` | `orders` | `customers` | `account` | `settings` | `discounts`), `search` (the person's name or the target's label, contains), `from` / `to` (`YYYY-MM-DD` in UTC; `to` includes the whole day), `page`, `limit`. Always newest first.
 
 `200` → a list of entries.
 
@@ -733,6 +929,47 @@ Three details that matter for a file a person opens in Excel:
 
 Money is written as a plain number (`24.99`, no `$`) so a spreadsheet can add it up, and dates as `2026-10-31 14:05` in UTC.
 
+### `GET /reports/weekly`
+Permission: `view_reports`.
+
+The weekly report (Phase 22) answers the question a shop asks on a Monday morning: **"how did last week go, and was it better than the week before?"** — about a real **calendar week, Monday to Sunday** (`utils/weeks.js`), not about "the last 7 days", which on a Wednesday is half of one week and half of another.
+
+Query: `week`, as ISO 8601 writes it — `2026-W44`. Left out, you get **the week we are in**.
+
+**Nothing is stored.** The week is worked out from the orders each time it is asked for, like the Customers page and the notification bell. That has a quiet advantage: a return booked late lands in the week of the order it belongs to, so a week's figure corrects itself instead of a saved snapshot and the orders disagreeing for ever. It also means the same two dates on `GET /reports` give exactly the same totals — both use one shared definition (`summaryGroup` in the controller), so the two screens can never drift apart.
+
+Like the rest of Reports it is **shop-wide for everybody** who may read it. The *dashboard* is the scoped one (section 9): that is about relevance in the morning, not about hiding the shop's numbers.
+
+```json
+{
+  "week": { "key": "2026-W44", "year": 2026, "number": 44, "from": "2026-10-26", "to": "2026-11-01",
+            "isCurrent": true, "previous": "2026-W43", "next": "2026-W45", "hasNext": false },
+  "summary": { "orders": 12, "revenueCents": 290553, "grossCents": 295553, "refundedCents": 5000,
+               "discountCents": 1200, "taxCents": 48425, "itemsSold": 38, "ordersWithReturns": 1,
+               "averageOrderCents": 24212 },
+  "previous": { "week": "2026-W43", "from": "2026-10-19", "to": "2026-10-25", "summary": { "...": "..." } },
+  "daily": [ { "date": "2026-10-26", "orders": 2, "revenueCents": 7739, "itemsSold": 2 } ],
+  "topProducts": [ { "productId": "...", "name": "Noise-Cancelling Headphones", "sku": "HP-NC1", "quantitySold": 4, "revenueCents": 79996 } ],
+  "byStaff": [ { "name": "Ella Employee", "orders": 5, "revenueCents": 120400 } ],
+  "byCategory": [ { "category": "Audio", "quantitySold": 6, "revenueCents": 95000 } ],
+  "needsReorder": 2
+}
+```
+
+- **`week`** carries everything needed to walk back and forth: the keys either side, and **`hasNext: false`** while this is the current week — there is nothing after today to look at, so the arrow stops rather than offering a week of guaranteed zeros. `from`/`to` are the Monday and the Sunday.
+- **`summary`** has exactly the same fields as `GET /reports` (above), including `averageOrderCents`, which is `0` rather than a division by zero in a week with no orders.
+- **`previous`** is the week before, **as numbers, not as a percentage** — the browser works out its own `+12%` from the two figures, so nothing has to be taken on trust.
+- **`daily`** always has **7 entries**, Monday first, including the closed days: a chart with gaps lies about the shape of a week.
+- **`topProducts`** is the best **5** (the Reports page gives 10 — this is a page somebody reads in a minute, not a spreadsheet). `byStaff` groups on the **name copied onto the order**, so it still reads correctly after an account is deleted. `byCategory` needs a `$lookup`, because order lines don't copy the category.
+- **`needsReorder`** — how many active products are at or below their reorder level — is sent **only for the current week**, and is simply absent otherwise. It is a fact about the shelves *today*; printed on a report about a week that is over it would read as history, which it isn't.
+- A week that doesn't exist is a **`400`**: `2026-W54` fails the format check (`"Use a week like 2026-W44"`), and `2027-W53` passes it but still isn't a real week — most years have 52, some have 53 — so it answers `"2027-W53 is not a real week"`.
+
+### `GET /reports/weekly.csv`
+Permission: **`export_data`**, like the other three downloads. Query: `week` (same as above).
+
+Unlike them, this file isn't a list of records — it is **the report itself**: one row per day, `Date,Day,Orders,Items sold,Revenue`, seven rows, so there is nothing to cap. The filename is the week it is about plus the day it was taken: `week-2026-W44-2026-11-01.csv`.
+
+
 ---
 
 ## 14. Discount codes
@@ -832,3 +1069,293 @@ Errors on `POST /orders`: `400` `errors.discountCode` `"There's no code NOPE"`, 
 A return gives back **the share the customer really paid**, not the shelf price: with a 10% code and 8.5% tax on a $200 order (paid: $195.30), returning one of two items refunds `$97.65`.
 
 Each line is rounded on its own, so several returns could add up to a cent more or less than the order cost. So the return that brings the **whole** order back gives back exactly what is still unrefunded — everything in, everything out, to the cent — and an order can never be refunded more than it cost.
+
+---
+
+## 15. The notification bell
+
+The bell in the header answers one question: **what has happened since I last looked?**
+
+### There is no `notifications` collection
+
+Nothing is written when something notable happens. Every time the bell is opened, the server
+*asks* the orders, the returns and the stock movements what has happened lately — the same way
+the Customers page (section 10) works out a customer from the orders that mention them.
+
+Why that way round? A stored notification is a **copy**, and a copy can disagree with the thing
+it was copied from: cancel the order, and a stored "new order" message would still be sitting
+there saying otherwise. Worked out on the spot, the bell can't be out of date. There is also no
+fan-out to write (one row per event *per user* is 25 rows when 25 people work in the shop), no
+clean-up job, and nothing to migrate.
+
+The cost is that "read" can't be a flag on each notification, because there is nothing to put a
+flag on. Instead each user carries **one bookmark** — `notificationsSeenAt` — and anything newer
+than it counts as unread. That is all a bell needs.
+
+### What it reports
+
+Three kinds, over the **last 14 days**, at most 10 of each and 20 in total, newest first.
+
+| `kind` | When | Fields besides `id`, `kind`, `at`, `unread` | Needs |
+|---|---|---|---|
+| `order_placed` | somebody **else** took an order | `orderId`, `orderNumber`, `customerName`, `totalCents`, `status`, `actorName` | `view_orders` |
+| `order_returned` | somebody **else** booked a return | `orderId`, `orderNumber`, `customerName`, `itemCount`, `refundCents`, `reason`, `restocked`, `actorName` | `view_orders` |
+| `low_stock` | a product is at or below its reorder level **now**, and dropped that far within the window | `productId`, `name`, `sku`, `stock`, `reorderLevel` | `view_products` |
+
+Three rules worth knowing:
+
+- **Your own actions are left out.** You were there when you took the order; being told about it
+  is noise. (`low_stock` is about the shelf rather than about a person, so it has no such rule.)
+- **`low_stock` is a state, not an event.** Only products that are low *right now* appear. The
+  stock movements are used only to find out *when* each one dropped that far — which is what lets
+  it be sorted among the other items and counted as read or unread. A product that has been low
+  for months has no recent drop and so isn't news; that's a job for the Products page.
+- **Nothing is reported that you couldn't open.** Each kind is gated by the permission for the
+  page it links to, so the bell can never offer a link to a page that answers 403.
+
+### `GET /notifications`
+Permission: none beyond being logged in (see the table above for the per-kind checks).
+
+`200` → `{ "items": [...], "unread": 3, "seenAt": "2026-10-31T08:12:00.000Z" }`
+
+`unread` counts the unread items *in the list*, so it is never more than 20. `seenAt` is `null`
+for someone who has never opened the bell — in which case everything inside the window is unread.
+
+The wording people read is **not** in the answer. The server sends the facts
+(`{ kind: 'low_stock', name: 'Mini PC', stock: 2, reorderLevel: 5 }`) and
+`client/src/utils/notifications.js` turns them into a sentence — the same split as the stock
+reasons (section 7) and the activity log (section 11).
+
+### `POST /notifications/seen`
+Permission: none beyond being logged in. No body: the server uses **its own clock**, never a
+time sent by the browser.
+
+`200` → `{ "seenAt": "2026-11-01T14:03:11.000Z", "unread": 0 }`
+
+Moves the bookmark to now, which is what clears the badge. The items themselves stay: reading
+the news doesn't throw it away, it just stops being new. Nothing is written to the activity log —
+looking at a bell changes nothing in the shop, and an entry every time someone glanced at it
+would bury the entries that matter.
+
+---
+
+## 16. Chat
+
+Staff messaging: one-to-one conversations and groups, live. It is the first part of the app
+with a **second door** — a Socket.IO connection alongside the REST API — so the first thing
+to be clear about is which door does what, and why neither of them decides anything on its
+own.
+
+### Two doors, one set of rules
+
+| | REST (`/api/chat/...`) | Socket.IO (same port) |
+|---|---|---|
+| **For** | questions with an answer | things that must arrive *now* |
+| | list my conversations, load older messages, start a chat, make a group, change its members, search | a new message, typing, presence, read receipts, membership changes |
+| **Why** | a request with one answer is what HTTP is for, and far easier to debug | polling for messages is either slow or wasteful |
+
+Both call **`services/chatService.js`**, which is the only place that decides who may do
+what. The same function answers "may this person read this conversation?" whichever door the
+question came through — written twice, the two would eventually disagree, and the difference
+would be somebody reading messages over a socket that the REST API would have refused them.
+
+### Who is allowed what
+
+- **Chatting needs no permission.** Everybody with an account can message everybody else; a
+  shop where some staff can't be reached has a broken phone.
+- **`create_chat_groups`** (admin + manager) is the one new permission: starting a group.
+  Employees and viewers take part in groups, they just don't create them.
+- **Everything else is membership, not role.** You can read a conversation, write in it,
+  search it and see who is in it because you are *in* it. A conversation you are not in
+  answers **404, never 403** — "you may not see this" still confirms it exists, and for a
+  direct conversation that is itself a leak (who talks to whom).
+- **An admin is not a master key.** Admins cannot read conversations they are not in. The one
+  moderation power is deleting a message **in a conversation they are a member of** — and
+  deleting only: nobody may rewrite somebody else's words.
+- **A group's owner** (whoever created it), plus any admin who is a member, may rename it,
+  change its description and add or remove people. Anyone may remove *themselves*, which is
+  how you leave — except the last owner, who must hand the group over first.
+
+### Authentication, for the socket too
+
+The Socket.IO server runs on the **same HTTP server and the same port** as the API. Because
+it is the same origin, the browser sends the `access_token` cookie with the handshake by
+itself, and the server checks it with the same `readAccessToken` the REST middleware uses and
+loads the user from the database.
+
+So: no second login mechanism, no token in JavaScript, no CORS to get wrong. A handshake
+with no cookie, an expired one, a forged one, a deactivated account or an unfinished
+temporary password is refused with `{ code: 'SESSION_EXPIRED' }`, and the client answers by
+renewing its login (`GET /auth/me`, which refreshes the cookie on a 401 exactly as every
+other request does) and reconnecting.
+
+A socket can live for hours, so the user document on it is **re-read every 30 seconds** on
+the next thing that socket does. A deactivation applies to REST immediately and to an open
+socket within half a minute, at which point the socket is disconnected.
+
+### Rooms are the server's business
+
+Two kinds: `conv:<id>` for everybody in one conversation, and `user:<id>` for one person's
+own tabs. **There is no "join" event** — the client cannot ask. On connect the server reads
+which conversations the person is a member of and joins those rooms itself.
+
+Being in a room is a *consequence* of access, never the proof of it: every message is
+re-checked against the database before it is stored or broadcast.
+
+When somebody is removed from a group, the server moves their sockets out of the room in the
+same breath (`socketsLeave`). Waiting for them to reload the page would be a privacy bug.
+
+### `GET /chat/conversations`
+Mine, most recent activity first. Each one is shaped **for the person asking**: a direct
+chat's `title` is the other person's name, and `unreadCount` is theirs.
+
+`200` → `{ "items": [ { id, kind, title, members, lastMessage, lastMessageAt, unreadCount, lastReadAt, myRole, canManage } ] }`
+
+A `members` entry is `{ user, name, role, joinedAt, lastReadAt, online }` — note what is
+**not** there: each member's own `unreadCount` is stripped out, because how much of a
+conversation a colleague has left unread is nobody else's business. `lastReadAt` does go out:
+that is what a "Seen" tick is, and only to people in the conversation.
+
+### `GET /chat/conversations/:id`
+One conversation, shaped the same way. `404` if you are not in it.
+
+### `POST /chat/conversations/direct` — `{ userId }`
+Starts the one-to-one chat with somebody, or finds the existing one.
+
+`201` when it was created, `200` when it already existed → `{ conversation, isNew }`.
+
+**There can only ever be one.** The conversation stores a `directKey` — the two user ids,
+sorted and joined — with a unique index on it. Sorting makes it the same key whichever way
+round the pair is, and the index means two people pressing "Message" at the same instant end
+up in one conversation rather than two. Errors: `403` for yourself or a deactivated account.
+
+### `POST /chat/conversations/group` — `{ name, description?, memberIds[] }`
+Permission: **`create_chat_groups`**. `201` → `{ conversation }`.
+
+The member list is rebuilt from the database, not trusted: ids that aren't real, active
+accounts simply aren't there. The creator becomes the `owner`.
+
+### `PATCH /chat/conversations/:id` — `{ name?, description? }`
+Owner, or an admin who is a member. A rename writes a note in the conversation.
+
+### `POST /chat/conversations/:id/members` — `{ userIds[] }`
+### `DELETE /chat/conversations/:id/members/:userId`
+Adding needs the same permission as renaming. Removing does too — unless you are removing
+yourself, which is leaving and always allowed, except for the last owner (`409`: hand it
+over first). Both write a note in the conversation, both move the affected sockets in or out
+of the room, and leaving answers `{ "left": true }`.
+
+### `GET /chat/conversations/:id/messages?before=&limit=`
+`200` → `{ items (oldest first), hasMore, nextBefore }`. Default 30, at most 100.
+
+`before` is a **cursor** (a message id), not a page number: a conversation grows while you
+read it, and page 2 of a numbered list shifts under you every time somebody types, so you
+see the same message twice. One extra row is fetched to work out `hasMore` without a second
+count query.
+
+### `POST /chat/conversations/:id/messages` — `{ text, clientId?, replyTo? }`
+The same thing `message:send` does over the socket, through the same service — the way out
+when the live connection is down. Rate limited to 30 per 10 seconds **per user**.
+
+`201` → `{ message, duplicate: false }`, or `200` with `duplicate: true` for a retry.
+
+### `PATCH /chat/messages/:id` — `{ text }` · `DELETE /chat/messages/:id`
+Editing: your own, text only, and the message keeps its **original `createdAt`** — it was
+said when it was said, and moving it would reshuffle the conversation under everyone reading
+it. `editedAt` is set so the client can show "edited".
+
+Deleting is not really deleting: the text is emptied and `deletedAt` is set, so the
+conversation keeps its shape and a reply to it still makes sense. Deleting twice is not an
+error.
+
+### `POST /chat/conversations/:id/read`
+Marks the conversation read **up to now** and zeroes your unread count.
+
+"Read" means somebody opened the conversation. It deliberately does **not** mean a message
+reached a socket: a message delivered to a laptop locked in a bag has not been read by
+anybody, and saying it has is a lie the sender then acts on.
+
+### `GET /chat/users?search=`
+Who you can talk to. `200` → `{ items: [ { id, name, role, online } ] }` — and nothing else.
+No email, no phone. Every role can open this, so it must not become a staff directory.
+
+### `GET /chat/search?search=&conversationId=`
+Searches the messages you are allowed to see. At least two characters.
+
+The scope is enforced **inside the database query**: the conversation ids come from
+"conversations I am a member of", so no search string can reach a message in a conversation
+the searcher isn't in. `conversationId` narrows it to one, and 404s if you aren't in it.
+
+**Limitation, deliberately chosen:** this is a substring search (`containsText`, which
+escapes anything regex-ish first), so "run" does not find "running" and there is no ranking
+or highlighting. A MongoDB text index would bring stemming and scores; it is the next step
+if the history ever outgrows this.
+
+### Socket.IO events
+
+Everything a browser sends is parsed by a zod schema before anything touches the database —
+a socket event is an HTTP request with a different hat on.
+
+**From the browser** (each takes an acknowledgement callback where marked):
+
+| Event | Payload | Acknowledgement |
+|---|---|---|
+| `message:send` | `{ conversationId, text, clientId?, replyTo? }` | `{ ok: true, message, duplicate }` or `{ ok: false, message }` |
+| `conversation:read` | `{ conversationId }` | `{ ok: true, at }` |
+| `typing:start` / `typing:stop` | `{ conversationId }` | none — a typing indicator that arrives late is worthless |
+
+**From the server:**
+
+| Event | Sent to | Carries |
+|---|---|---|
+| `message:new` | the conversation's room | `{ conversationId, message }` |
+| `message:updated` / `message:deleted` | the conversation's room | the message, or its id |
+| `conversation:touched` | each member's own room | `{ conversationId, lastMessage, unreadDelta }` — moves it up the list and raises the badge |
+| `conversation:created` | one person's room | `{ conversationId }` |
+| `conversation:members-changed` / `conversation:updated` | the conversation's room | `{ conversationId }` (+ name/description for an update) |
+| `conversation:removed` | the person removed | `{ conversationId }` |
+| `conversation:read` | the conversation's room | `{ conversationId, userId, at }` |
+| `typing` | the conversation's room, except the typist | `{ conversationId, userId, name, typing }` |
+| `presence:sync` | one socket, on connect | `{ online: [userId] }` |
+| `presence:changed` | the rooms of that person's conversations | `{ userId, online }` |
+| `session:ended` | one socket | nothing — the login is no longer valid |
+
+**Why "created" and "members-changed" carry only an id:** a conversation looks different to
+each member (its title, their unread count, whether they may manage it), so there is no one
+shape to send. Each client asks for its own view with `GET /chat/conversations/:id`. Sending
+a conversation shaped from somebody else's point of view would also hand out their read
+state.
+
+### Sending the same message twice
+
+The browser makes up a `clientId` before it sends and repeats it on a retry. A unique index
+on `(sender.id, clientId)` — a **partial** index, so messages without one are unaffected —
+means the second attempt cannot create a second message: the server finds the first and
+hands it back with `duplicate: true`.
+
+The acknowledgement is sent **after the database write**, never before. "Sent" on screen
+means stored, not "a socket was open".
+
+### Typing and presence
+
+Typing stops three ways: the typist says so, they send the message, or the server's own
+**6-second timeout** fires (they shut the laptop mid-word). The client throttles to one
+event every 2.5 seconds rather than one per keystroke.
+
+Presence is a Map of userId → the set of their open sockets, **in memory**. Two consequences
+worth stating:
+
+- Somebody with a laptop and a phone has two sockets, and closing one does **not** make them
+  offline. "Offline" means the set emptied.
+- It is this one server's answer. Running two copies of the API behind a load balancer would
+  mean each knowing only its own half of the staff — that is the point at which the
+  Socket.IO **Redis adapter** earns its keep. Render runs a single instance, so that day
+  hasn't come, and adding Redis before it does would be a second thing to run for nothing.
+
+### What is not here
+
+**File attachments.** There is no object storage configured (no S3, no Cloudinary), and the
+only ways to add them without it are storing binaries in MongoDB documents or dropping them
+in a public folder — the second of which is a stranger downloading somebody's private
+attachment by guessing a filename. It is a separate module for when storage exists, not a
+corner to cut.

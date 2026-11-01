@@ -1,22 +1,35 @@
 // Starter data used by seed.js. Plain lists, kept apart so seed.js stays readable.
 
 // One account per role, ready to use (mustChangePassword: false).
-// The last one shows the "new employee" flow: they must choose a new password at first login.
+// Nina shows the "new employee" flow: she must choose a new password at first login.
+//
+// Vic is the odd one out and is meant to be: he is a `viewer`, the role removed in Phase 18,
+// seeded in the state the migration leaves such accounts in — kept, deactivated, and unable
+// to log in. He is here so the demo SHOWS what happened to those accounts instead of just
+// claiming it: he appears in the Users list with his old role, his name is still on the
+// history he was part of, and nothing in the app will hand that role out again.
 export const starterAccounts = [
   { name: 'Ava Admin', email: 'admin@demo.com', password: 'Admin@123', role: 'admin', phone: '+1 555 0101' },
   { name: 'Max Manager', email: 'manager@demo.com', password: 'Manager@123', role: 'manager', phone: '+1 555 0102' },
   { name: 'Ella Employee', email: 'employee@demo.com', password: 'Employee@123', role: 'employee', phone: '+1 555 0103' },
-  { name: 'Vic Viewer', email: 'viewer@demo.com', password: 'Viewer@123', role: 'viewer', phone: '' },
+  { name: 'Vic Viewer', email: 'viewer@demo.com', password: 'Viewer@123', role: 'viewer', phone: '', isActive: false },
   { name: 'Nina Newhire', email: 'newhire@demo.com', password: 'Welcome@123', role: 'employee', phone: '', mustChangePassword: true },
 ]
 
-// More staff, so the Users page has something to search, sort and page through.
+// More staff, so the Users page has something to search, sort and page through. These were
+// viewers until Phase 18 removed that role; they are employees now, which is also roughly the
+// headcount the manager/employee teams need.
+//
+// THREE managers (Max from the starter accounts, plus Priya and Daniel) and nineteen
+// employees — Phase 19 wants 5–7 people per team, and seed.js shares them out 7/6/6 in a
+// fixed order so a test can say "Ella reports to Max" and mean it. Sofia used to be a fourth
+// manager; she is an employee now so the count comes out right.
 // [name, role, joined how many months ago, last login how many days ago (null = never), active?]
 export const extraStaff = [
   ['Oscar Owner', 'admin', 11, 2, true],
   ['Priya Patel', 'manager', 10, 1, true],
   ['Daniel Kim', 'manager', 8, 5, true],
-  ['Sofia Rossi', 'manager', 3, 12, true],
+  ['Sofia Rossi', 'employee', 3, 12, true],
   ['Liam Brown', 'employee', 11, 0, true],
   ['Emma Wilson', 'employee', 9, 3, true],
   ['Noah Garcia', 'employee', 7, 1, true],
@@ -25,14 +38,14 @@ export const extraStaff = [
   ['Mia Chen', 'employee', 2, 6, true],
   ['Ethan Clark', 'employee', 9, 95, false],
   ['Chloe Nguyen', 'employee', 1, null, true],
-  ['Aiden Lewis', 'viewer', 10, 20, true],
-  ['Grace Hall', 'viewer', 8, 4, true],
-  ['Henry Young', 'viewer', 7, null, true],
-  ['Zoe King', 'viewer', 5, 30, true],
-  ['Jack Wright', 'viewer', 5, 9, true],
-  ['Lily Scott', 'viewer', 3, 2, true],
-  ['Ryan Adams', 'viewer', 6, 140, false],
-  ['Ruby Baker', 'viewer', 0, null, true],
+  ['Aiden Lewis', 'employee', 10, 20, true],
+  ['Grace Hall', 'employee', 8, 4, true],
+  ['Henry Young', 'employee', 7, null, true],
+  ['Zoe King', 'employee', 5, 30, true],
+  ['Jack Wright', 'employee', 5, 9, true],
+  ['Lily Scott', 'employee', 3, 2, true],
+  ['Ryan Adams', 'employee', 6, 140, false],
+  ['Ruby Baker', 'employee', 0, null, true],
 ]
 
 // The catalogue: [name, sku, category, price in cents, starting stock, reorder level, active?]
@@ -152,4 +165,39 @@ export const firstNames = [
 export const lastNames = [
   'Smith', 'Johnson', 'Lee', 'Walker', 'Lopez', 'Hill', 'Green', 'Adams', 'Turner', 'Campbell', 'Parker', 'Evans',
   'Edwards', 'Collins', 'Stewart', 'Morris', 'Rogers', 'Reed', 'Cook', 'Morgan', 'Bell', 'Murphy', 'Bailey', 'Cooper',
+]
+
+// ----- Customer records and leads (Phase 20) -----
+
+// Notes a colleague might write on a customer's record. Unlike an order note, these are about
+// the PERSON rather than one parcel, which is exactly why they need a record to live on.
+export const customerNotes = [
+  'Prefers a call before delivery',
+  'Collects from the shop, never has it posted',
+  'Asks for a VAT receipt every time',
+  'Buys for the school IT room',
+  'Deliver to the back entrance',
+  'Works nights — no calls before noon',
+  'Pays by bank transfer at the end of the month',
+  'Happy to wait for stock rather than pay more',
+]
+
+// Turns a surname into a plausible little business ("Reed" → "Reed Joinery")
+export const companySuffixes = [
+  'Joinery', 'Dental Practice', 'Studio', 'Garage', 'Cafe', 'Lettings', 'Plumbing', 'Design', 'Tutoring', 'Clinic',
+]
+
+// LEADS: people the shop has spoken to who haven't bought anything yet. They exist only as a
+// record, which is the whole point of having records — a pile of receipts can't hold somebody
+// who has never been to the till.
+// [name, email, phone, company, source, note, daysAgo]
+export const leads = [
+  ['Priya Raman', 'priya.raman@example.com', '+44 7700 445566', 'Raman Lettings', 'referral', 'Wants 6 laptops for the office — waiting on her budget', 3],
+  ['Gareth Pryce', 'gareth.pryce@example.com', '+44 7700 118240', '', 'website', 'Filled in the contact form about bulk monitor prices', 5],
+  ['Sofia Marin', 'sofia.marin@example.com', '', 'Marin Design', 'referral', 'Sent over by Elena Lopez', 8],
+  ['Dev Patel', 'dev.patel@example.com', '+44 7700 902113', 'Patel Tutoring', 'phone', 'Rang about 12 keyboards for a classroom, call back in two weeks', 12],
+  ['Hannah Doyle', 'hannah.doyle@example.com', '+44 7700 553081', '', 'walk_in', 'Came in to compare the mini PCs, taking it home to think about', 17],
+  ['Marcus Obi', 'marcus.obi@example.com', '', 'Obi Garage', 'website', 'Asked whether we fit the parts as well as sell them', 23],
+  ['Yuki Tanaka', 'yuki.tanaka@example.com', '+44 7700 667412', '', 'referral', 'Friend of a regular — wants a webcam that works on Linux', 31],
+  ['Claire Bennett', 'claire.bennett@example.com', '+44 7700 330199', 'Bennett Clinic', 'phone', 'Needs two printers before the end of the quarter', 44],
 ]

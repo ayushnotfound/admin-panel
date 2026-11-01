@@ -16,7 +16,7 @@ describe('GET /api/settings', () => {
   it('creates the one document with its defaults the first time anyone asks', async () => {
     assert.equal(await Setting.countDocuments(), 0)
 
-    const agent = await loginAs(await createUser({ role: 'viewer' }))
+    const agent = await loginAs(await createUser({ role: 'employee' }))
     const res = await agent.get('/api/settings').expect(200)
 
     assert.equal(res.body.settings.storeName, 'My Store')
@@ -27,7 +27,7 @@ describe('GET /api/settings', () => {
   })
 
   it('never ends up with two documents, however often it is asked', async () => {
-    const agent = await loginAs(await createUser({ role: 'viewer' }))
+    const agent = await loginAs(await createUser({ role: 'employee' }))
     // Five at the same moment: "update it, or insert it" is one step inside MongoDB,
     // so they can't each create their own
     await Promise.all(Array.from({ length: 5 }, () => agent.get('/api/settings').expect(200)))

@@ -33,7 +33,7 @@ export function changedFields(before, after, fields) {
 }
 
 // The starting values of something new, written as changes "from nothing":
-//   startingValues({ role: 'viewer', email: 'a@b.com' }) → [{ field: 'role', from: null, to: 'viewer' }, ...]
+//   startingValues({ role: 'employee', email: 'a@b.com' }) → [{ field: 'role', from: null, to: 'employee' }, ...]
 export function startingValues(values) {
   return Object.entries(values).map(([field, to]) => ({ field, from: null, to }))
 }

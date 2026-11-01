@@ -8,11 +8,13 @@
     "start": "node --env-file-if-exists=.env src/server.js",
     "seed": "node --env-file=.env src/seed/seed.js",
     "create-admin": "node --env-file-if-exists=.env src/scripts/createAdmin.js",
+    "migrate": "node --env-file-if-exists=.env src/scripts/migrate.js",
     "test": "node --import ./test/setup.js --test --test-concurrency=1 \"test/**/*.test.js\"",
     "lint": "oxlint src test"
   },
   "devDependencies": {
     "oxlint": "^1.88.0",
+    "socket.io-client": "^4.8.4",
     "supertest": "^7.3.1"
   },
   "dependencies": {
@@ -23,6 +25,7 @@
     "helmet": "^8.3.0",
     "jsonwebtoken": "^9.0.3",
     "mongoose": "^9.11.2",
+    "socket.io": "^4.8.4",
     "zod": "^4.6.7"
   }
 }

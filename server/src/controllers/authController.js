@@ -1,5 +1,5 @@
 import User from '../models/User.js'
-import { permissionsFor, assignableRolesFor } from '../config/roles.js'
+import { permissionsFor, assignableRolesFor, isSupportedRole } from '../config/roles.js'
 import { hashPassword, checkPassword, DUMMY_HASH } from '../utils/passwords.js'
 import {
   ACCESS_COOKIE,
@@ -17,9 +17,22 @@ const self = (user) => ({ id: user._id, label: user.name })
 
 // The "session" answer used by login, /me and change-password (see API.md → "The session object").
 // React needs all three: who you are, what you may do, and which roles you may hand out.
-function sessionFor(user) {
+// Everything the browser needs to know about this login, in one shape — used by login,
+// /auth/me and /auth/refresh, so those three can never disagree about what you may do.
+//
+// It is async because of `manager`: that is a reference on the user, and the browser needs a
+// NAME. One extra query, and only on these three routes — not on every request, which is why
+// it isn't done in requireAuth.
+async function sessionFor(user) {
+  // Only an employee has a manager; for a manager or an admin this is null, which is the
+  // honest answer to "who do you report to?" for somebody who reports to the admin.
+  const manager = user.manager ? await User.findById(user.manager).select('name email') : null
+
   return {
     user, // turned into safe JSON by the model's toJSON (no password hash)
+    // Next to `user` rather than inside it, because it is resolved rather than stored:
+    // `user.manager` in the database is an id, and this is what that id means.
+    manager: manager && { id: manager.id, name: manager.name, email: manager.email },
     permissions: permissionsFor(user.role),
     assignableRoles: assignableRolesFor(user.role),
   }
@@ -41,13 +54,22 @@ export async function login(req, res) {
 
   if (!user.isActive) throw new HttpError(403, 'This account has been deactivated. Ask an admin for help.')
 
+  // An account whose role the app no longer supports (a `viewer`, removed in Phase 18) can't
+  // come in, even if it somehow escaped the migration and is still marked active. Checked
+  // here rather than left to the permission checks, because a session with no permissions at
+  // all is a confusing way to be told "you can't use this" — and because `save()` below
+  // would be the next thing to fail.
+  if (!isSupportedRole(user.role)) {
+    throw new HttpError(403, 'This account type is no longer supported. Ask an admin to give you a role.')
+  }
+
   user.lastLoginAt = new Date()
   await user.save()
   // Only SUCCESSFUL sign-ins are logged (failed ones are handled by the rate limit)
   await logActivity(user, 'account.signed_in', self(user))
 
   setAuthCookies(res, user)
-  res.json(sessionFor(user))
+  res.json(await sessionFor(user))
 }
 
 // POST /api/auth/refresh — swap the membership card (refresh token) for a new day pass
@@ -91,7 +113,7 @@ export async function getMe(req, res) {
   // Otherwise: throws 401 when the day pass is missing or expired → React refreshes and asks again.
   // (Also allowed while mustChangePassword is true — React needs to know to show that screen.)
   const user = await userFromAccessToken(req)
-  res.json(sessionFor(user))
+  res.json(await sessionFor(user))
 }
 
 // PATCH /api/auth/me — change your own name/phone (validation removed everything else)
@@ -103,7 +125,7 @@ export async function updateMe(req, res) {
   const changes = changedFields(before, req.user, ['name', 'phone'])
   if (changes.length > 0) await logActivity(req.user, 'account.profile_updated', self(req.user), changes)
 
-  res.json(sessionFor(req.user))
+  res.json(await sessionFor(req.user))
 }
 
 // POST /api/auth/change-password
@@ -130,5 +152,5 @@ export async function changePassword(req, res) {
   await logActivity(user, 'account.password_changed', self(user)) // that it happened — never the password
 
   setAuthCookies(res, user) // ...but THIS device gets new passes with the new number
-  res.json(sessionFor(user))
+  res.json(await sessionFor(user))
 }

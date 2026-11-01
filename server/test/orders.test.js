@@ -100,11 +100,10 @@ describe('POST /api/orders', () => {
     assert.equal(res.body.errors.items, 'Add at least one product')
   })
 
-  it('is refused for viewers', async () => {
-    const asViewer = await loginAs(await createUser({ role: 'viewer' }))
-    const product = await createProduct()
-    await asViewer.post('/api/orders').send({ customer, items: [{ productId: product.id, quantity: 1 }] }).expect(403)
-  })
+  // (There used to be a "refused for viewers" case here. Phase 18 removed that role, and
+  // every role left HAS create_orders — employee is a working floor, not a read-only one.
+  // What replaced the check: legacyViewers.test.js, where an old viewer account can't get a
+  // session in the first place.)
 })
 
 describe('PATCH /api/orders/:id/status', () => {
@@ -149,16 +148,12 @@ describe('PATCH /api/orders/:id/status', () => {
     assert.equal(await stockOf(product), 10)
   })
 
-  it('is refused for viewers', async () => {
-    const { order } = await pendingOrder()
-    const asViewer = await loginAs(await createUser({ role: 'viewer' }))
-    await asViewer.patch(`/api/orders/${order.id}/status`).send({ status: 'paid' }).expect(403)
-  })
+  // (Same as above: no role left lacks update_orders. See legacyViewers.test.js.)
 })
 
 describe('GET /api/orders', () => {
   it('lists newest first and filters by status, search and date', async () => {
-    const asViewer = await loginAs(await createUser({ role: 'viewer' }))
+    const asEmployee = await loginAs(await createUser({ role: 'employee' }))
     const product = await createProduct()
     const base = { items: [{ product: product._id, name: 'P', sku: 'P', priceCents: 100, quantity: 1 }], totalCents: 100, itemCount: 1, createdBy: { id: product._id, name: 'X' } }
     await Order.create([
@@ -166,24 +161,24 @@ describe('GET /api/orders', () => {
       { ...base, orderNumber: 'ORD-01002', customer: { name: 'New Customer', email: 'new@example.com' }, status: 'pending', createdAt: new Date('2026-03-05T12:00:00Z') },
     ])
 
-    const all = await asViewer.get('/api/orders').expect(200)
+    const all = await asEmployee.get('/api/orders').expect(200)
     assert.deepEqual(all.body.items.map((o) => o.orderNumber), ['ORD-01002', 'ORD-01001'])
 
-    const pending = await asViewer.get('/api/orders?status=pending').expect(200)
+    const pending = await asEmployee.get('/api/orders?status=pending').expect(200)
     assert.equal(pending.body.total, 1)
 
-    const search = await asViewer.get('/api/orders?search=new@ex').expect(200)
+    const search = await asEmployee.get('/api/orders?search=new@ex').expect(200)
     assert.equal(search.body.items[0].orderNumber, 'ORD-01002')
 
     // `to` includes the whole day
-    const january = await asViewer.get('/api/orders?from=2026-01-01&to=2026-01-10').expect(200)
+    const january = await asEmployee.get('/api/orders?from=2026-01-01&to=2026-01-10').expect(200)
     assert.deepEqual(january.body.items.map((o) => o.orderNumber), ['ORD-01001'])
 
-    await asViewer.get('/api/orders?from=10-01-2026').expect(400)
+    await asEmployee.get('/api/orders?from=10-01-2026').expect(400)
   })
 
   it('lists one customer\'s orders with an exact customerEmail (not "contains")', async () => {
-    const asViewer = await loginAs(await createUser({ role: 'viewer' }))
+    const asEmployee = await loginAs(await createUser({ role: 'employee' }))
     const product = await createProduct()
     const base = { items: [{ product: product._id, name: 'P', sku: 'P', priceCents: 100, quantity: 1 }], totalCents: 100, itemCount: 1, createdBy: { id: product._id, name: 'X' } }
     await Order.create([
@@ -192,10 +187,10 @@ describe('GET /api/orders', () => {
       { ...base, orderNumber: 'ORD-01003', customer: { name: 'Ann', email: 'ann@example.com' } },
     ])
 
-    const res = await asViewer.get('/api/orders?customerEmail=Ann@Example.com&sort=orderNumber&order=asc').expect(200)
+    const res = await asEmployee.get('/api/orders?customerEmail=Ann@Example.com&sort=orderNumber&order=asc').expect(200)
     assert.deepEqual(res.body.items.map((o) => o.orderNumber), ['ORD-01001', 'ORD-01003'])
 
-    await asViewer.get('/api/orders?customerEmail=nope').expect(400)
+    await asEmployee.get('/api/orders?customerEmail=nope').expect(400)
   })
 })
 

@@ -1,43 +1,71 @@
-/* Two columns: fixed-width sidebar | the rest of the screen */
+/* Two columns: the glass rail on the left, everything else on the right. */
 .layout {
   display: grid;
   grid-template-columns: var(--sidebar-width) 1fr;
   min-height: 100vh;
+  /* The column animates when the rail is folded away, so the page slides over
+     instead of jumping. 0.22s is the same timing as the mobile drawer. */
+  transition: grid-template-columns 0.22s ease;
 }
 
-/* Right side: top bar stacked above the page content */
+/* Folded rail → a narrower first column. Everything else about the page is
+   untouched: the content simply gets the space back. */
+.layout.is-collapsed {
+  grid-template-columns: var(--sidebar-width-collapsed) 1fr;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .layout {
+    transition: none;
+  }
+}
+
 .layout-main {
+  /* min-width: 0 lets wide content (like tables) scroll instead of pushing the
+     whole column wider than the window. Without it a grid column refuses to
+     shrink below the width of what's inside it. */
+  min-width: 0;
   display: flex;
   flex-direction: column;
-  min-width: 0; /* lets wide content (like tables) scroll instead of overflowing */
 }
 
 .layout-content {
   flex: 1;
+  min-width: 0;
+  /* A very wide monitor would stretch tables into unreadable lines, so cap the
+     content and centre it. */
+  width: 100%;
+  max-width: 1600px;
+  margin: 0 auto;
   padding: 24px;
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
 }
 
-/* Hidden on desktop — only used when the mobile sidebar is open */
-.layout-backdrop {
-  display: none;
+/* A big monitor gets a little more air around the content; the cap above stops
+   it from turning into one very long line of table. */
+@media (min-width: 1440px) {
+  .layout-content {
+    padding: 28px 32px;
+    gap: 24px;
+  }
 }
 
-/* ===== Small screens (tablets & phones) ===== */
-@media (max-width: 768px) {
-  /* One column: the sidebar floats on top instead of taking space */
-  .layout {
+/* ===== Narrow screens =====
+   Below 1024px the rail becomes a drawer (it switches to `position: fixed` in
+   Sidebar.css, which takes it out of the grid), so the grid drops to the one
+   column that is left — folded or not. */
+@media (max-width: 1024px) {
+  .layout,
+  .layout.is-collapsed {
     grid-template-columns: 1fr;
   }
+}
 
-  .layout-backdrop {
-    display: block;
-    position: fixed;
-    inset: 0; /* top/right/bottom/left = 0 → covers the whole screen */
-    background: rgba(0, 0, 0, 0.4);
-    z-index: 10;
-  }
-
+@media (max-width: 768px) {
   .layout-content {
     padding: 16px;
+    gap: 16px;
   }
 }

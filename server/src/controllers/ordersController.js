@@ -1,4 +1,5 @@
-import Order, { NEXT_STATUSES, formatOrderNumber, formatAddress, returnableQuantity } from '../models/Order.js'
+import Order, { NEXT_STATUSES, formatOrderNumber, returnableQuantity } from '../models/Order.js'
+import { formatAddress } from '../models/address.js'
 import Product from '../models/Product.js'
 import { nextSequence } from '../models/Counter.js'
 import Discount, { discountAmountCents, discountProblem } from '../models/Discount.js'

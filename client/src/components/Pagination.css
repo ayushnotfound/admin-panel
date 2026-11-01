@@ -8,8 +8,15 @@
 }
 
 .pagination-info {
-  font-size: 0.85rem;
+  font-size: var(--fs-sm);
   color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+/* Page numbers are squarish, so "1" and "10" are the same size button and the
+   row doesn't shuffle about as you page through. */
+.pagination-buttons .btn {
+  min-width: var(--control-height-sm);
 }
 
 .pagination-buttons {

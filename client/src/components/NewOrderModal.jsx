@@ -8,7 +8,8 @@ import { getCustomers } from '../api/customers'
 import { checkDiscount } from '../api/discounts'
 import { getSettings } from '../api/settings'
 import { formatMoney, formatRate } from '../utils/money'
-import { paymentMethodLabels, emptyAddress } from '../utils/orders'
+import { paymentMethodLabels } from '../utils/orders'
+import { emptyAddress } from '../utils/address'
 import './NewOrderModal.css'
 
 const MAX_LINES = 20 // the server's limit too

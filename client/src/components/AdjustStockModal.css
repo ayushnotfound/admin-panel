@@ -39,7 +39,7 @@
 .adjust-preview {
   padding: 10px 12px;
   border-radius: 8px;
-  background: var(--bg);
+  background: var(--surface-sunken);
   font-size: 0.9rem;
   font-variant-numeric: tabular-nums;
 }

@@ -18,6 +18,10 @@ async function setup() {
   return { admin, manager, asAdmin: await loginAs(admin), asManager: await loginAs(manager) }
 }
 
+// Since Phase 19 an employee belongs to exactly one manager, and a manager may only manage
+// their own team — so a test about what a manager may do needs an employee ON that team.
+const employeeOf = (manager, fields = {}) => createUser({ role: 'employee', manager: manager._id, ...fields })
+
 describe('GET /api/users', () => {
   it('lists users page by page, with the total', async () => {
     const { asAdmin } = await setup()
@@ -78,13 +82,14 @@ describe('GET /api/users', () => {
 
 describe('POST /api/users', () => {
   it('creates a user with a one-time temporary password', async () => {
-    const { asAdmin } = await setup()
+    const { asAdmin, manager } = await setup()
     const res = await asAdmin
       .post('/api/users')
-      .send({ name: 'Ella Employee', email: 'Ella@Test.com', role: 'employee' })
+      .send({ name: 'Ella Employee', email: 'Ella@Test.com', role: 'employee', managerId: manager.id })
       .expect(201)
 
     assert.equal(res.body.user.email, 'ella@test.com')
+    assert.equal(res.body.user.manager.name, 'Max Manager') // Phase 19: they joined a team
     assert.equal(res.body.user.mustChangePassword, true)
     assert.match(res.body.temporaryPassword, /^[\w]{4}-[\w]{4}-[\w]{4}$/)
 
@@ -96,9 +101,9 @@ describe('POST /api/users', () => {
     assert.equal(login.body.user.mustChangePassword, true)
   })
 
-  it('lets a manager add employees and viewers, but not managers or admins', async () => {
+  it('lets a manager add employees, but not managers or admins', async () => {
     const { asManager } = await setup()
-    await asManager.post('/api/users').send({ name: 'New Viewer', email: 'v@test.com', role: 'viewer' }).expect(201)
+    await asManager.post('/api/users').send({ name: 'New Employee', email: 'v@test.com', role: 'employee' }).expect(201)
 
     for (const role of ['manager', 'admin']) {
       const res = await asManager.post('/api/users').send({ name: 'Too High', email: `${role}@test.com`, role }).expect(403)
@@ -107,9 +112,12 @@ describe('POST /api/users', () => {
   })
 
   it('refuses an email that is already in use (409)', async () => {
-    const { asAdmin } = await setup()
+    const { asAdmin, manager } = await setup()
     await createUser({ email: 'taken@test.com' })
-    const res = await asAdmin.post('/api/users').send({ name: 'Copy Cat', email: 'TAKEN@test.com', role: 'viewer' }).expect(409)
+    const res = await asAdmin
+      .post('/api/users')
+      .send({ name: 'Copy Cat', email: 'TAKEN@test.com', role: 'employee', managerId: manager.id })
+      .expect(409)
     assert.equal(res.body.errors.email, 'That email is already in use')
   })
 
@@ -123,21 +131,25 @@ describe('POST /api/users', () => {
 
 describe('PATCH /api/users/:id', () => {
   it('updates details and role within the rules', async () => {
-    const { asManager } = await setup()
-    const ella = await createUser({ role: 'employee' })
+    const { asManager, manager } = await setup()
+    const ella = await employeeOf(manager)
 
-    const res = await asManager.patch(`/api/users/${ella.id}`).send({ name: 'Ella E.', role: 'viewer' }).expect(200)
+    const res = await asManager.patch(`/api/users/${ella.id}`).send({ name: 'Ella E.', role: 'employee' }).expect(200)
     assert.equal(res.body.user.name, 'Ella E.')
-    assert.equal(res.body.user.role, 'viewer')
+    assert.equal(res.body.user.role, 'employee')
   })
 
   it('stops a manager from touching admins, other managers, or promoting anyone', async () => {
-    const { admin, asManager } = await setup()
+    const { admin, manager, asManager } = await setup()
     const otherManager = await createUser({ role: 'manager' })
-    const employee = await createUser({ role: 'employee' })
+    // On the acting manager's OWN team, so the only thing standing in the way of the
+    // promotion below is the rank rule — which is what this test is about. (An employee from
+    // another team would be refused by the Phase 19 team rule instead, which is tested in
+    // team.test.js.)
+    const employee = await employeeOf(manager)
 
     const onAdmin = await asManager.patch(`/api/users/${admin.id}`).send({ name: 'Hacked' }).expect(403)
-    assert.equal(onAdmin.body.message, 'You can only manage employees and viewers')
+    assert.equal(onAdmin.body.message, 'You can only manage employees')
     await asManager.patch(`/api/users/${otherManager.id}`).send({ name: 'Hacked' }).expect(403)
     await asManager.patch(`/api/users/${employee.id}`).send({ role: 'manager' }).expect(403)
 
@@ -154,7 +166,7 @@ describe('PATCH /api/users/:id', () => {
     const { admin, asAdmin } = await setup()
     await createUser({ role: 'admin' }) // so the last-admin rule isn't what stops it
 
-    const role = await asAdmin.patch(`/api/users/${admin.id}`).send({ role: 'viewer' }).expect(403)
+    const role = await asAdmin.patch(`/api/users/${admin.id}`).send({ role: 'employee' }).expect(403)
     assert.equal(role.body.message, "You can't change your own role")
     const active = await asAdmin.patch(`/api/users/${admin.id}`).send({ isActive: false }).expect(403)
     assert.equal(active.body.message, "You can't deactivate yourself")
@@ -190,8 +202,8 @@ describe('PATCH /api/users/:id', () => {
 
 describe('POST /api/users/:id/reset-password', () => {
   it('gives a new temporary password and logs the person out everywhere', async () => {
-    const { asManager } = await setup()
-    const employee = await createUser({ role: 'employee' })
+    const { asManager, manager } = await setup()
+    const employee = await employeeOf(manager)
     const oldLogin = await request(app).post('/api/auth/login').send({ email: employee.email, password: PASSWORD })
 
     const res = await asManager.post(`/api/users/${employee.id}/reset-password`).expect(200)
@@ -209,7 +221,7 @@ describe('POST /api/users/:id/reset-password', () => {
   it('is refused for yourself and for people above your rank', async () => {
     const { admin, manager, asManager } = await setup()
     const self = await asManager.post(`/api/users/${manager.id}/reset-password`).expect(403)
-    assert.equal(self.body.message, 'You can only manage employees and viewers') // rank check comes first
+    assert.equal(self.body.message, 'You can only manage employees') // rank check comes first
     await asManager.post(`/api/users/${admin.id}/reset-password`).expect(403)
 
     const asAdmin = await loginAs(admin)
@@ -221,9 +233,9 @@ describe('POST /api/users/:id/reset-password', () => {
 describe('DELETE /api/users/:id', () => {
   it('deletes a user for good', async () => {
     const { asAdmin } = await setup()
-    const viewer = await createUser()
-    await asAdmin.delete(`/api/users/${viewer.id}`).expect(204)
-    assert.equal(await User.findById(viewer.id), null)
+    const employee = await createUser()
+    await asAdmin.delete(`/api/users/${employee.id}`).expect(204)
+    assert.equal(await User.findById(employee.id), null)
   })
 
   it("doesn't let you delete yourself", async () => {
@@ -234,8 +246,8 @@ describe('DELETE /api/users/:id', () => {
 
   it('is admin-only', async () => {
     const { asManager } = await setup()
-    const viewer = await createUser()
-    await asManager.delete(`/api/users/${viewer.id}`).expect(403)
+    const employee = await createUser()
+    await asManager.delete(`/api/users/${employee.id}`).expect(403)
   })
 })
 

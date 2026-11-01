@@ -362,10 +362,13 @@ describe('POST /api/discounts/check', () => {
     assert.match(missing.body.message, /no code NOPE/)
   })
 
-  it('is open to anyone who may take an order, but not to a viewer', async () => {
+  it('is open to anyone who may take an order', async () => {
     await makeDiscount({})
-    const asViewer = await loginAs(await createUser({ role: 'viewer' }))
-    await asViewer.post('/api/discounts/check').send({ code: 'SAVE10', subtotalCents: 1000 }).expect(403)
+    // Which, since Phase 18 removed the viewer role, is everybody who can log in: employee is
+    // the lowest role and it has create_orders. (The old half of this test checked that a
+    // viewer was refused; there is no such role any more — see legacyViewers.test.js.)
+    const asEmployee = await loginAs(await createUser({ role: 'employee' }))
+    await asEmployee.post('/api/discounts/check').send({ code: 'SAVE10', subtotalCents: 1000 }).expect(200)
   })
 })
 

@@ -1,45 +1,87 @@
+/* One stat card: a quiet label, one big number, and a line of context.
+   The three are deliberately different sizes AND different colours — that
+   difference is what lets someone read the number first and the words second,
+   instead of having to read the whole card. */
 .stat-card {
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: 10px;
+  /* Four cards in a row only look like a set if they are the same height, and
+     "Average order" has a shorter caption than the others. The gap below eats
+     the difference instead of letting the cards end at different heights. */
+  min-height: 132px;
 }
 
 .stat-card-top {
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   justify-content: space-between;
+  gap: 10px;
 }
 
 .stat-card-label {
   color: var(--text-muted);
-  font-size: 0.9rem;
+  font-size: var(--fs-base);
   font-weight: 500;
 }
 
-/* Soft colored square behind the emoji icon */
+/* Soft accent-washed square behind the emoji. It is a container, not a
+   decoration: the wash is what stops the emoji from floating in the corner
+   looking like it fell there. */
 .stat-card-icon {
-  width: 40px;
-  height: 40px;
-  border-radius: 10px;
+  width: 38px;
+  height: 38px;
+  flex: none;
+  border-radius: 11px;
+  /* A dark violet container, not the accent itself: the emoji inside is
+     already colourful, and a full-strength violet tile would fight with the
+     big number below it for attention. */
+  border: 1px solid var(--border);
   background: var(--primary-soft);
   display: grid;
   place-items: center;
-  font-size: 1.2rem;
+  font-size: 1.1rem;
+  line-height: 1;
+}
+
+/* On the one card that already has the gradient and the halo, the number goes
+   violet too — that is what ties the three signals into one card rather than
+   three effects. */
+.card-accent .stat-card-value {
+  color: var(--primary-text);
 }
 
 .stat-card-value {
-  font-size: 1.75rem;
-  font-weight: 600;
+  /* margin-top: auto pushes the number and its caption to the bottom of the
+     card, so in a row of four the big numbers all sit on one line. */
+  margin-top: auto;
+  font-size: var(--fs-2xl);
+  font-weight: 650;
   line-height: 1.1;
+  letter-spacing: -0.02em;
+  /* Equal-width digits: without this the cards' numbers jiggle sideways as
+     they change, because "1" is narrower than "8" in most fonts. */
+  font-variant-numeric: tabular-nums;
 }
 
 .stat-card-change {
   display: flex;
   align-items: center;
+  flex-wrap: wrap;
   gap: 8px;
-  font-size: 0.8rem;
+  font-size: var(--fs-sm);
 }
 
 .stat-card-period {
   color: var(--text-muted);
+}
+
+@media (max-width: 600px) {
+  .stat-card {
+    min-height: 0;
+  }
+
+  .stat-card-value {
+    font-size: var(--fs-xl);
+  }
 }

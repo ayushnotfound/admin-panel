@@ -3,7 +3,6 @@
 .chart {
   position: relative; /* so the tooltip can be placed on top of the SVG */
   width: 100%;
-  min-height: 260px;
 }
 
 .chart svg {
@@ -11,9 +10,19 @@
   overflow: visible;
 }
 
-/* Thin, quiet grid lines — the data should be the loudest thing */
+/* Shown instead of a chart when there is nothing at all to draw */
+.chart-empty {
+  padding: 32px 0;
+  text-align: center;
+  color: var(--text-muted);
+  font-size: var(--fs-base);
+}
+
+/* Thin, quiet grid lines — the data should be the loudest thing in the card,
+   and the ruler behind it the very quietest. --chart-grid is fainter than a
+   normal border for exactly that reason. */
 .chart-grid {
-  stroke: var(--border);
+  stroke: var(--chart-grid);
   stroke-width: 1;
 }
 
@@ -27,42 +36,87 @@
   fill: var(--text);
   font-size: 12px;
   font-weight: 600;
+  font-variant-numeric: tabular-nums;
 }
 
 /* ----- Bar chart ----- */
+/* The fill comes from the gradient built in BarChart.jsx; these two stops are
+   its ends. `fill` here is only the fallback for a browser that somehow can't
+   resolve the gradient. */
 .chart-bar {
   fill: var(--chart);
-  transition: opacity 0.15s;
+  transition: opacity var(--transition), filter var(--transition);
 }
 
-.chart-bar.is-active {
-  opacity: 0.7;
+.chart-bar-top {
+  stop-color: var(--chart);
+}
+
+.chart-bar-bottom {
+  stop-color: var(--chart-2);
+}
+
+/* Hovering one bar fades the rest back rather than changing the one you are
+   pointing at: the bar you are reading keeps its true colour, which matters
+   when the colour is also what says "this is revenue". */
+.chart-bars.is-hovering .chart-bar {
+  opacity: 0.45;
+}
+
+/* The bar under the pointer keeps its colour AND picks up a violet glow, so
+   the highlight reads as "lit up" rather than just "less faded". */
+.chart-bars.is-hovering .chart-bar.is-active {
+  opacity: 1;
+  filter: var(--chart-bloom);
 }
 
 /* ----- Line chart ----- */
 .chart-line {
   fill: none;
   stroke: var(--chart);
-  stroke-width: 2;
+  /* 2.5px rather than 2: on a dark page a thin bright line looks frail, and
+     the extra half pixel is what makes it read as the subject of the chart. */
+  stroke-width: 2.5;
   stroke-linejoin: round;
   stroke-linecap: round;
+  /* A faint violet bloom along the line. This is the one place in the app
+     where a glow is the point: it is what makes the chart look like it is
+     emitting light rather than drawn on top of the card. */
+  filter: var(--chart-bloom);
 }
 
-.chart-area {
-  fill: var(--chart);
-  opacity: 0.1; /* a soft wash, not a solid block */
+/* The two ends of the wash under the line (the gradient is built in
+   LineChart.jsx; these are its colour stops). `stop-color` has to be set on
+   the stops themselves — a fill on the shape would paint over the gradient. */
+.chart-area-top {
+  stop-color: var(--chart);
+  stop-opacity: 0.28;
+}
+
+.chart-area-bottom {
+  stop-color: var(--chart);
+  stop-opacity: 0;
 }
 
 /* Dot with a ring in the card color, so it stands out on top of the line */
 .chart-dot {
   fill: var(--chart);
-  stroke: var(--surface);
+  /* This ring has to be OPAQUE: its whole job is to separate the dot from the
+     line passing behind it, and a see-through ring can't do that. So it uses
+     --surface-solid, not the now-translucent --surface. */
+  stroke: var(--surface-solid);
   stroke-width: 2;
 }
 
+.chart-dot.is-active {
+  stroke-width: 3;
+}
+
 .chart-crosshair {
-  stroke: var(--text-muted);
+  stroke: var(--primary);
   stroke-width: 1;
+  stroke-dasharray: 3 3; /* a dotted line reads as a measuring aid, not as data */
+  opacity: 0.8;
 }
 
 /* ----- Invisible mouse/keyboard target ----- */
@@ -77,20 +131,35 @@
   position: absolute;
   transform: translate(-50%, -100%); /* sit centered, above the point */
   pointer-events: none; /* never block the mouse */
-  background: var(--text);
-  color: var(--surface);
-  padding: 6px 10px;
-  border-radius: 8px;
-  font-size: 0.8rem;
-  line-height: 1.3;
+  /* Deliberately NOT glass: a tooltip is a label held up in front of the
+     chart, and anything see-through here would let grid lines run through the
+     numbers. --surface-elevated is the lightest surface the theme has, which
+     is how it reads as sitting ON TOP of the card rather than inside it.
+     (It used to be --text, which in dark mode is near-white — a white tooltip
+     on a black page, the one thing a dark dashboard mustn't have.) */
+  background: var(--surface-elevated);
+  color: var(--text);
+  border: 1px solid var(--border);
+  padding: 8px 12px;
+  border-radius: var(--radius-sm);
+  font-size: var(--fs-sm);
+  line-height: 1.35;
   white-space: nowrap;
   display: flex;
   flex-direction: column;
   align-items: center;
-  box-shadow: var(--shadow);
+  box-shadow: var(--glass-shadow);
+}
+
+/* The number itself is the purple highlight — the label under it stays quiet */
+.chart-tooltip strong {
+  color: var(--primary-text);
+  font-size: var(--fs-base);
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
 }
 
 .chart-tooltip span {
-  opacity: 0.75;
-  font-size: 0.75rem;
+  color: var(--text-muted);
+  font-size: var(--fs-xs);
 }

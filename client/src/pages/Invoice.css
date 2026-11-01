@@ -2,6 +2,9 @@
    Two looks in one file: on screen it's a white sheet on the page background, and
    @media print at the bottom strips away everything that shouldn't be on paper. */
 
+/* Deliberately OPAQUE, unlike the rest of the app: this is a sheet of paper.
+   The solid background also hides the page's colour wash, so a printed or
+   PDF-ed invoice never picks up the glass design's gradient. */
 .invoice-page {
   min-height: 100vh;
   background: var(--bg);
@@ -56,7 +59,9 @@
   font-size: 1.6rem;
   letter-spacing: 0.08em;
   text-transform: uppercase;
-  color: var(--primary);
+  /* Violet on screen; the print block at the bottom paints it black, because
+     a pale violet heading would come out of a laser printer as grey mush. */
+  color: var(--primary-text);
 }
 
 .invoice-number {

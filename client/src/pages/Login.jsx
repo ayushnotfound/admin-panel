@@ -13,7 +13,6 @@ const starterAccounts = showStarterAccounts
       { label: 'admin', email: 'admin@demo.com', password: 'Admin@123' },
       { label: 'manager', email: 'manager@demo.com', password: 'Manager@123' },
       { label: 'employee', email: 'employee@demo.com', password: 'Employee@123' },
-      { label: 'viewer', email: 'viewer@demo.com', password: 'Viewer@123' },
       { label: 'new hire', email: 'newhire@demo.com', password: 'Welcome@123' },
     ]
   : []

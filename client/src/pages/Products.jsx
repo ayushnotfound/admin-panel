@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { useSearchParams } from 'react-router-dom'
 import Pagination from '../components/Pagination'
 import SortHeader from '../components/SortHeader'
 import ListPlaceholder from '../components/ListPlaceholder'
@@ -9,6 +10,7 @@ import { useAuth } from '../context/AuthContext'
 import { useDebouncedValue } from '../hooks/useDebouncedValue'
 import { usePagedList } from '../hooks/usePagedList'
 import { getProducts, getProductCategories } from '../api/products'
+import { downloadProductsCsv } from '../api/reports'
 import { formatMoney } from '../utils/money'
 import { nextSort } from '../utils/sorting'
 import { isRunningLow } from '../utils/stock'
@@ -30,13 +32,43 @@ function Products() {
   const canManage = can('manage_products')
 
   // --- What's chosen on screen (the server does the work) ---
-  const [search, setSearch] = useState('')
+  // ----- A search that can arrive in the URL -----
+  // The notification bell links here as `?search=WM-100` (a product's SKU) when something is
+  // running low, so the page opens with that already in the box. The box itself still owns the value (typing doesn't rewrite the URL);
+  // the URL is only ever a STARTING point (see the block below the page state).
+  const [searchParams] = useSearchParams()
+  const [search, setSearch] = useState(() => searchParams.get('search') ?? '')
   const debouncedSearch = useDebouncedValue(search.trim())
   const [category, setCategory] = useState('')
   const [archived, setArchived] = useState('false') // 'false' = active, 'true' = archived, 'all'
   const [stock, setStock] = useState('') // '' = any, 'low' = running low, 'out' = out of stock
   const [sort, setSort] = useState({ key: 'name', order: 'asc' })
   const [page, setPage] = useState(1)
+  // The URL is read again if it changes while this page is already open — following a second
+  // bell link to /products?search=… must move the box, not be ignored because the page happens
+  // to be mounted already.
+  //
+  // This is done DURING RENDER rather than in an effect, which is React's own advice for
+  // "adjust some state when something outside changes". The trick is the remembered copy
+  // below: the moment the URL differs from the one we last acted on, we copy the new value
+  // into the box and start again at page 1. React notices the state changed mid-render,
+  // throws this render away and immediately renders again with the new values — so nothing
+  // half-finished is ever painted, and there is no extra round trip to the server.
+  //
+  // In an effect it would work too, but the page would first render with the OLD search,
+  // then re-render with the new one — a visible flicker of the wrong list.
+  const urlSearch = searchParams.get('search')
+  const [appliedUrlSearch, setAppliedUrlSearch] = useState(urlSearch)
+
+  if (urlSearch !== appliedUrlSearch) {
+    setAppliedUrlSearch(urlSearch)
+    // Only when the link actually carries a search. Navigating to a plain /products leaves
+    // whatever someone had typed alone.
+    if (urlSearch !== null) {
+      setSearch(urlSearch)
+      setPage(1)
+    }
+  }
 
   const { data, isLoading, error, reload } = usePagedList(getProducts, {
     search: debouncedSearch,

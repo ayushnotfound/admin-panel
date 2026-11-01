@@ -1,85 +1,462 @@
+/* ===== The rail =====
+   One tall, near-black column down the left-hand side, holding the logo, the
+   grouped links and (pinned to the bottom) who you are and the way out.
+
+   It runs edge to edge and full height. In the black-and-purple design the
+   rail is the darkest surface in the app, which is what makes the content
+   beside it read as the lit part of the screen.
+
+   z-index 20 puts it above the page. Modals are <dialog> elements, which the
+   browser paints in its own "top layer" above everything, so no z-index here
+   can ever cover a pop-up. */
 .sidebar {
-  background: var(--surface);
-  border-right: 1px solid var(--border);
-  /* Stay in place while the page content scrolls */
   position: sticky;
   top: 0;
+  z-index: 20;
+  /* A grid item is stretched to the full height of its row by default, and a
+     stretched item has nothing left to scroll against — `sticky` would never
+     fire. `start` lets the rail keep its own height so it can stick. */
+  align-self: start;
   height: 100vh;
+  padding: 18px 12px;
   display: flex;
   flex-direction: column;
+  gap: 16px;
+  /* While the rail folds, its column is briefly narrower than the text inside
+     it. Clipping keeps that half-second tidy instead of letting labels spill
+     out over the page. */
+  overflow: hidden;
+  /* ===== Why this one is NOT glass =====
+     The rail used to float with a 16px margin and a frosted fill. In the
+     black-and-purple design it is instead the darkest, flattest surface in
+     the app: solid --sidebar-bg, flush to the edge, with one hairline down
+     its right-hand side. That darkness is what makes the content area to its
+     right read as the lit part of the screen — a job a see-through panel,
+     which takes its colour from whatever scrolls behind it, cannot do. */
+  background: var(--sidebar-bg);
+  border-right: 1px solid var(--border);
 }
 
-.sidebar-header {
-  height: var(--topbar-height);
+/* ===== The top row: logo, and the button that folds the rail away ===== */
+.sidebar-top {
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  padding: 0 20px;
-  border-bottom: 1px solid var(--border);
+  gap: 8px;
+  min-width: 0; /* lets the logo text shorten instead of pushing the button out */
 }
 
 .sidebar-logo {
-  font-size: 1.2rem;
+  display: flex;
+  align-items: center;
+  gap: 4px; /* the same 4px as a nav link, so "AdminPanel" lines up with the labels */
+  min-width: 0;
+  margin-right: auto; /* pushes the fold button to the far edge */
+  padding: 4px;
+  font-size: 1.05rem;
   font-weight: 700;
-  color: var(--primary);
+  letter-spacing: -0.01em;
+  color: var(--text);
+  white-space: nowrap;
 }
 
-/* The ✕ button is hidden on desktop */
-.sidebar-close {
-  display: none;
-  background: none;
-  border: none;
+/* The accent-coloured tile the bolt sits on. 40px wide is not a round number
+   picked by eye: it is the same as the width of a nav icon's hit area, so the
+   logo mark and every icon below it sit on one vertical line — folded or not. */
+.sidebar-logo-mark {
+  width: 40px;
+  height: 40px;
+  flex: none;
+  display: grid;
+  place-items: center;
+  border-radius: 12px;
+  /* The one place in the rail that wears the accent at full strength, with a
+     soft violet spill underneath so it reads as lit rather than painted. */
+  background: var(--primary-gradient);
+  box-shadow: var(--accent-lift);
   font-size: 1.1rem;
-  color: var(--text-muted);
 }
 
+.sidebar-collapse-btn {
+  width: 30px;
+  height: 30px;
+  flex: none;
+  display: grid;
+  place-items: center;
+  border: 1px solid transparent;
+  border-radius: var(--radius-sm);
+  background: none;
+  color: var(--text-muted);
+  transition: background-color var(--transition), color var(--transition), border-color var(--transition);
+}
+
+.sidebar-collapse-btn:hover {
+  background: var(--surface-sunken);
+  border-color: var(--border);
+  color: var(--primary-bright);
+}
+
+/* The fold button belongs to the always-there rail. Below 1024px the rail is a
+   drawer you opened on purpose, so there is nothing to fold. */
+@media (max-width: 1024px) {
+  .sidebar-collapse-btn {
+    display: none;
+  }
+}
+
+/* ===== The links =====
+   `overflow-y: auto` is the safety net: an admin on a short laptop screen can
+   still reach the bottom of the list, and only this part scrolls — the logo
+   and the footer stay put. */
 .sidebar-nav {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
   display: flex;
   flex-direction: column;
-  gap: 4px;
-  padding: 16px 12px;
+  gap: 18px;
+}
+
+.sidebar-group {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+/* "Manage", "Account" — small, quiet, and spaced out, so it reads as a label
+   for the links under it rather than as a link itself. */
+.sidebar-heading {
+  padding: 0 10px 6px;
+  font-size: 0.68rem;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  /* --text-muted, not --text-subtle: a heading is still text someone has to
+     read, and --text-subtle only manages 3.9:1 against the rail — under the
+     4.5:1 that readable text needs. Subtle is for icons, which are graphics
+     and need only 3:1. */
+  color: var(--text-muted);
 }
 
 .sidebar-link {
+  position: relative;
   display: flex;
   align-items: center;
-  gap: 12px;
-  padding: 10px 12px;
-  border-radius: 8px;
+  gap: 4px;
+  padding: 8px 4px;
+  border: 1px solid transparent;
+  border-radius: var(--radius-sm);
   color: var(--text-muted);
   font-weight: 500;
-  transition: background 0.15s, color 0.15s;
+  font-size: var(--fs-base);
+  white-space: nowrap;
+  transition: background-color var(--transition), color var(--transition), border-color var(--transition);
+}
+
+/* Every icon sits in a box of exactly this width, so the icons form one
+   straight line down the rail and the labels all start at the same x — which
+   is the thing the eye reads as "tidy". It is also the width the rail keeps
+   when it folds, so nothing moves sideways as the labels disappear. */
+.sidebar-icon {
+  width: 40px;
+  flex: none;
+  display: grid;
+  place-items: center;
+  color: var(--text-subtle);
+  transition: color var(--transition);
 }
 
 .sidebar-link:hover {
-  background: var(--bg);
+  background: var(--surface-sunken);
   color: var(--text);
 }
 
-/* The page you are currently on */
-.sidebar-link.active {
-  background: var(--primary-soft);
+.sidebar-link:hover .sidebar-icon {
   color: var(--primary);
 }
 
-/* ===== Small screens: sidebar slides in from the left ===== */
-@media (max-width: 768px) {
+/* NavLink puts this class on by itself when its path is the current URL.
+   Three signals, deliberately: a violet gradient pill that fades out to the
+   right, a hairline violet rim, and a solid bar on the left edge. The eye
+   catches the pill while scanning; the bar is what you find without reading.
+   The gradient runs 135° so the light appears to come from the top-left,
+   the same direction as every other lit edge in the app. */
+.sidebar-link.active {
+  background: var(--nav-active);
+  border-color: var(--accent-rim);
+  color: var(--text);
+  font-weight: 600;
+}
+
+/* The icon alone carries the full-strength violet. Tinting the whole label
+   with it as well made the current page shout; this way it glows. */
+.sidebar-link.active .sidebar-icon {
+  color: var(--primary-bright);
+}
+
+.sidebar-link.active::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  top: 50%;
+  transform: translateY(-50%);
+  width: 3px;
+  height: 20px;
+  border-radius: 0 3px 3px 0;
+  background: var(--primary-bright);
+  box-shadow: 0 0 10px var(--accent-rim);
+}
+
+.sidebar-link svg {
+  flex: none;
+}
+
+/* ===== The unread count on the Chat link ===== */
+.sidebar-badge {
+  margin-left: auto;
+  min-width: 20px;
+  padding: 1px 6px;
+  border-radius: var(--radius-pill);
+  background: var(--primary-gradient);
+  color: var(--on-primary);
+  font-size: var(--fs-xs);
+  font-weight: 700;
+  line-height: 1.5;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Folded to icons, there is no room for a number — so it becomes a dot on the corner of
+   the icon, which still answers "is there anything new?" at a glance. */
+.sidebar-dot {
+  position: absolute;
+  top: 4px;
+  right: 6px;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--primary-bright);
+  box-shadow: 0 0 0 2px var(--sidebar-bg);
+}
+
+.sidebar-icon {
+  position: relative;
+}
+
+/* ===== Who you are + the way out, pinned to the bottom ===== */
+.sidebar-footer {
+  margin-top: auto; /* eats all the leftover space above, pushing this down */
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding-top: 14px;
+  border-top: 1px solid var(--border);
+}
+
+.sidebar-who {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 4px 6px;
+  min-width: 0;
+}
+
+/* The round badge with the initials, the same size as a nav icon's box so it
+   stays on the rail's one vertical line. */
+.sidebar-who-avatar {
+  width: 40px;
+  flex: none;
+  display: grid;
+  place-items: center;
+  font-size: var(--fs-xs);
+  font-weight: 700;
+  color: var(--on-primary);
+}
+
+/* The coloured circle is drawn on an inner box, so the 40px alignment column
+   above can stay exactly 40px wide while the circle itself is 30px. */
+.sidebar-who-avatar::before {
+  content: attr(data-initials);
+  width: 30px;
+  height: 30px;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  background: var(--primary-gradient);
+}
+
+.sidebar-who-text {
+  display: flex;
+  flex-direction: column;
+  line-height: 1.3;
+  min-width: 0;
+}
+
+.sidebar-who-name {
+  font-size: var(--fs-sm);
+  font-weight: 600;
+  /* A long name shortens to "Alexandra Mont…" instead of pushing the rail wide */
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.sidebar-who-role {
+  font-size: var(--fs-xs);
+  color: var(--text-muted);
+  text-transform: capitalize;
+}
+
+/* The log-out button is styled as one of the links, not as a .btn: it belongs
+   to the rail, and a filled button down here would shout louder than the page
+   you are actually on. */
+.sidebar-logout {
+  background: none;
+  cursor: pointer;
+  text-align: left;
+  width: 100%;
+  font-family: inherit;
+}
+
+/* Red only arrives on the way out, never before. */
+.sidebar-logout:hover {
+  background: var(--danger-soft);
+  color: var(--danger);
+}
+
+.sidebar-logout:hover .sidebar-icon {
+  color: var(--danger);
+}
+
+.sidebar-logout:disabled {
+  cursor: default;
+  opacity: 0.6;
+}
+
+/* ===== The folded rail =====
+   Only on wide screens: below 1024px the rail is a drawer, and a drawer with
+   its labels hidden would be useless. Everything in here is about hiding TEXT
+   and keeping the icons exactly where they already were, so folding the rail
+   never makes anything jump sideways. */
+@media (min-width: 1025px) {
+  .sidebar.is-collapsed {
+    align-items: center;
+    padding-left: 12px;
+    padding-right: 12px;
+  }
+
+  /* `align-items: center` above shrinks every child to its contents, which
+     would leave the footer's dividing line as a 48px stub. These two keep
+     their full width and centre what's inside them instead. */
+  .sidebar.is-collapsed .sidebar-nav,
+  .sidebar.is-collapsed .sidebar-footer {
+    align-self: stretch;
+    align-items: center;
+  }
+
+  .sidebar.is-collapsed .sidebar-group {
+    align-items: center;
+  }
+
+  /* The labels are clipped, not removed. `display: none` would take them out
+     of the page for a screen reader too, and then every link would be an
+     unnamed icon. This is the same trick as the .visually-hidden helper. */
+  .sidebar.is-collapsed .sidebar-label,
+  .sidebar.is-collapsed .sidebar-who-text {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+
+  /* With the words gone, the group headings would be three dashes floating in
+     space, so they become the thin line that separates one group from the
+     next — the same job, done with a rule instead of a word. */
+  .sidebar.is-collapsed .sidebar-heading {
+    height: 1px;
+    padding: 0;
+    margin: 4px auto 8px;
+    width: 24px;
+    overflow: hidden;
+    color: transparent;
+    background: var(--border);
+  }
+
+  .sidebar.is-collapsed .sidebar-top {
+    flex-direction: column;
+    gap: 6px;
+  }
+
+  .sidebar.is-collapsed .sidebar-logo {
+    margin-right: 0;
+  }
+
+  .sidebar.is-collapsed .sidebar-who {
+    padding: 2px 0 6px;
+  }
+
+  /* The pill shrinks to the icon box, so the active marker and the hover fill
+     stay centred under the folded rail instead of stretching into the gap
+     where the label used to be. */
+  .sidebar.is-collapsed .sidebar-link,
+  .sidebar.is-collapsed .sidebar-logo {
+    width: 48px;
+    justify-content: center;
+    padding-left: 4px;
+    padding-right: 4px;
+  }
+}
+
+/* ===== Narrow screens =====
+   Below 1024px there isn't room for a permanent column, so the same rail
+   becomes a drawer that slides in from the left over the page. */
+@media (max-width: 1024px) {
   .sidebar {
     position: fixed;
-    left: 0;
     top: 0;
+    left: 0;
+    bottom: 0;
+    z-index: 40; /* above the header (30), which stays put behind it */
     width: var(--sidebar-width);
-    z-index: 20; /* above the backdrop (z-index 10) */
-    transform: translateX(-100%); /* pushed fully off-screen to the left */
-    transition: transform 0.25s ease;
+    height: 100vh;
+    /* Parked just off the left edge until it is opened */
+    transform: translateX(-100%);
+    transition: transform 0.22s ease;
+    /* An open drawer has to cast its shadow SIDEWAYS, onto the page it is
+       covering — the app's usual downward shadow would look like the rail was
+       lying on the page rather than standing in front of it. */
+    box-shadow: 24px 0 60px var(--scrim);
   }
 
-  /* When open, slide back into view */
-  .sidebar.open {
+  .sidebar.is-open {
     transform: translateX(0);
   }
+}
 
-  .sidebar-close {
-    display: block;
+/* Someone who asked their system to reduce motion gets the drawer without the
+   slide — it simply appears. */
+@media (prefers-reduced-motion: reduce) {
+  .sidebar {
+    transition: none;
+  }
+}
+
+/* The dimmed, blurred layer behind the open drawer. */
+.sidebar-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 35; /* under the drawer (40), over the header (30) */
+  background: var(--scrim);
+  -webkit-backdrop-filter: blur(3px);
+  backdrop-filter: blur(3px);
+}
+
+/* The drawer is only ever opened by the ☰ button, which exists only below
+   1024px — but hide the backdrop on wide screens too, in case a window is
+   resized while the menu happens to be open. */
+@media (min-width: 1025px) {
+  .sidebar-backdrop {
+    display: none;
   }
 }

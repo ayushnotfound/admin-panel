@@ -1,0 +1,603 @@
+/* ===== The Chat page =====
+   Three columns: the conversations, the open conversation, and (when asked for) the details.
+   Every colour here is a token from index.css — there is no violet spelled out anywhere in
+   this file, which is what keeps the chat the same app as the rest of the panel. */
+
+.chat {
+  display: grid;
+  /* The list is a fixed width because a column of names has a natural size; the conversation
+     takes everything that is left. `minmax(0, 1fr)` rather than `1fr` so a very long word in
+     a message can't push the column wider than the screen. */
+  grid-template-columns: 300px minmax(0, 1fr);
+  gap: var(--space-4);
+  /* The page fills the window and the two columns scroll INSIDE themselves — a chat where
+     the whole page scrolls loses the composer off the bottom. */
+  height: calc(100vh - var(--header-height) - 2 * var(--space-4));
+  min-height: 420px;
+}
+
+/* With the details panel open: three columns */
+.chat:has(.chat-details) {
+  grid-template-columns: 300px minmax(0, 1fr) 280px;
+}
+
+/* Both panes are cards, but cards with their own scrolling insides */
+.chat-list,
+.chat-window {
+  display: flex;
+  flex-direction: column;
+  min-height: 0; /* lets a flex child scroll instead of growing past its parent */
+  padding: var(--space-3);
+  overflow: hidden;
+}
+
+/* ===== Left: the conversations ===== */
+.chat-list-head {
+  display: flex;
+  gap: 8px;
+  margin-bottom: var(--space-2);
+}
+
+.chat-new {
+  flex: none;
+}
+
+.chat-offline {
+  margin-bottom: 8px;
+  font-size: var(--fs-xs);
+  color: var(--warning);
+}
+
+.chat-conversations {
+  list-style: none;
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  margin: 0 calc(-1 * var(--space-1));
+}
+
+.chat-hits-head {
+  padding: 6px 10px;
+  font-size: var(--fs-xs);
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--text-subtle);
+}
+
+.chat-conversation {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  width: 100%;
+  padding: 10px;
+  border: 1px solid transparent;
+  border-radius: var(--radius-sm);
+  background: none;
+  color: var(--text);
+  text-align: left;
+  transition: background-color var(--transition), border-color var(--transition);
+}
+
+.chat-conversation:hover {
+  background: var(--surface-sunken);
+}
+
+/* The open conversation gets the same violet gradient pill as the current page in the
+   sidebar — one visual language for "this is where you are". */
+.chat-conversation.is-active {
+  background: var(--nav-active);
+  border-color: var(--accent-rim);
+}
+
+.chat-conversation-top,
+.chat-conversation-bottom {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-width: 0;
+}
+
+.chat-conversation-title {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+  font-size: var(--fs-base);
+  font-weight: 600;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.chat-conversation-when {
+  flex: none;
+  font-size: var(--fs-xs);
+  color: var(--text-subtle);
+  font-variant-numeric: tabular-nums;
+}
+
+.chat-conversation-preview {
+  font-size: var(--fs-sm);
+  color: var(--text-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* The unread count: the only full-strength accent in the list */
+.chat-unread {
+  flex: none;
+  min-width: 20px;
+  padding: 1px 6px;
+  border-radius: var(--radius-pill);
+  background: var(--primary-gradient);
+  color: var(--on-primary);
+  font-size: var(--fs-xs);
+  font-weight: 700;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+
+/* ===== The little online dot =====
+   Grey means "we don't know they're here", green means "a tab of theirs is open". It is
+   never anything stronger than that — see realtime/presence.js. */
+.chat-dot {
+  width: 8px;
+  height: 8px;
+  flex: none;
+  border-radius: 50%;
+  background: var(--text-subtle);
+}
+
+.chat-dot.is-online {
+  background: var(--success);
+  box-shadow: 0 0 6px var(--success);
+}
+
+/* ===== Middle: the open conversation ===== */
+.chat-window-head {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding-bottom: var(--space-2);
+  border-bottom: 1px solid var(--border);
+}
+
+.chat-window-title {
+  margin-right: auto;
+  min-width: 0;
+}
+
+.chat-window-sub {
+  font-size: var(--fs-sm);
+  color: var(--text-muted);
+}
+
+/* "‹" — only on a phone, where the list and the conversation are two screens */
+.chat-back {
+  display: none;
+}
+
+.chat-icon-btn {
+  width: 30px;
+  height: 30px;
+  flex: none;
+  display: grid;
+  place-items: center;
+  border: 1px solid transparent;
+  border-radius: var(--radius-sm);
+  background: none;
+  color: var(--text-muted);
+  font-size: 1rem;
+  transition: background-color var(--transition), color var(--transition), border-color var(--transition);
+}
+
+.chat-icon-btn:hover {
+  background: var(--surface-sunken);
+  border-color: var(--border);
+  color: var(--text);
+}
+
+/* ===== The messages ===== */
+.chat-messages {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: var(--space-3) 2px;
+}
+
+.chat-messages-more {
+  display: grid;
+  place-items: center;
+  padding-bottom: var(--space-3);
+}
+
+.chat-empty {
+  margin: auto;
+  padding: var(--space-4);
+  text-align: center;
+  color: var(--text-muted);
+}
+
+/* The date between days */
+.chat-day {
+  display: grid;
+  place-items: center;
+  margin: var(--space-3) 0 var(--space-2);
+}
+
+.chat-day span {
+  padding: 3px 10px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-pill);
+  background: var(--surface-sunken);
+  font-size: var(--fs-xs);
+  color: var(--text-muted);
+}
+
+/* "Ava added Ben" — the server's own notes */
+.chat-system {
+  padding: 6px 0;
+  text-align: center;
+  font-size: var(--fs-xs);
+  color: var(--text-subtle);
+}
+
+.chat-row {
+  display: flex;
+  margin-bottom: 6px;
+}
+
+/* My own messages on the right, everybody else's on the left — the layout people read
+   without being told. */
+.chat-row.is-mine {
+  justify-content: flex-end;
+}
+
+.chat-bubble {
+  position: relative;
+  max-width: min(78%, 520px);
+  padding: 9px 12px 6px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  /* An incoming bubble is the "elevated" surface: a step lighter than the card it sits on,
+     which is what makes it read as a thing lying ON the conversation. */
+  background: var(--surface-elevated);
+  /* One squared-off corner points the bubble at its sender, the way a speech bubble's tail
+     does, without drawing an actual tail. */
+  border-bottom-left-radius: 4px;
+}
+
+.chat-row.is-mine .chat-bubble {
+  /* Mine are violet-washed rather than violet-filled: a column of saturated purple blocks
+     is exhausting to read, and the point is only to tell the two sides apart. */
+  background: var(--nav-active);
+  border-color: var(--accent-rim);
+  border-bottom-left-radius: var(--radius);
+  border-bottom-right-radius: 4px;
+}
+
+.chat-bubble-who {
+  display: block;
+  margin-bottom: 2px;
+  font-size: var(--fs-xs);
+  font-weight: 700;
+  color: var(--primary-text);
+}
+
+.chat-bubble-text {
+  font-size: var(--fs-base);
+  line-height: 1.45;
+  /* Keeps the line breaks somebody typed, and breaks a 200-character "word" instead of
+     letting it stretch the whole layout. */
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.chat-bubble-deleted {
+  font-size: var(--fs-base);
+  font-style: italic;
+  color: var(--text-subtle);
+}
+
+.chat-bubble-meta {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 2px;
+  font-size: var(--fs-xs);
+  color: var(--text-subtle);
+  font-variant-numeric: tabular-nums;
+}
+
+.chat-edited {
+  font-style: italic;
+}
+
+.chat-status {
+  color: var(--text-muted);
+}
+
+/* Edit / delete: hidden until the pointer is on the bubble, so a conversation isn't a wall
+   of little icons. They stay reachable by keyboard, which is why this is opacity and not
+   `display: none`. */
+.chat-bubble-tools {
+  position: absolute;
+  top: -10px;
+  right: 6px;
+  display: flex;
+  gap: 2px;
+  padding: 2px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--surface-solid);
+  opacity: 0;
+  transition: opacity var(--transition);
+}
+
+.chat-bubble:hover .chat-bubble-tools,
+.chat-bubble-tools:focus-within {
+  opacity: 1;
+}
+
+.chat-tool {
+  width: 24px;
+  height: 22px;
+  display: grid;
+  place-items: center;
+  border: none;
+  border-radius: 6px;
+  background: none;
+  color: var(--text-muted);
+  font-size: 0.8rem;
+}
+
+.chat-tool:hover {
+  background: var(--surface-sunken);
+  color: var(--primary-text);
+}
+
+.chat-edit {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.chat-edit-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 6px;
+}
+
+/* ===== The bottom of the conversation ===== */
+.chat-foot {
+  padding-top: var(--space-2);
+  border-top: 1px solid var(--border);
+}
+
+/* Kept at a fixed height whether or not anybody is typing, so the composer doesn't jump up
+   and down under your hands as people start and stop. */
+.chat-typing {
+  min-height: 18px;
+  font-size: var(--fs-xs);
+  color: var(--primary-text);
+}
+
+.chat-composer {
+  display: flex;
+  align-items: flex-end;
+  gap: 8px;
+}
+
+.chat-composer-input {
+  /* Grows with what you type, up to a point, then scrolls */
+  min-height: var(--control-height);
+  max-height: 120px;
+  resize: none;
+  line-height: 1.45;
+}
+
+.chat-send {
+  flex: none;
+}
+
+/* ===== Right: the details ===== */
+.chat-details {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  min-height: 0;
+  overflow-y: auto;
+  padding: var(--space-3);
+  border: 1px solid var(--glass-border);
+  border-radius: var(--radius-lg);
+  background: var(--glass-bg);
+  box-shadow: var(--glass-shadow);
+  -webkit-backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-saturate));
+  backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-saturate));
+}
+
+.chat-details-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.chat-details-block {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding-top: var(--space-3);
+  border-top: 1px solid var(--border);
+}
+
+.chat-details-head + .chat-details-block {
+  padding-top: 0;
+  border-top: none;
+}
+
+.chat-details-name {
+  font-size: var(--fs-md);
+  font-weight: 600;
+}
+
+.chat-details-note {
+  font-size: var(--fs-sm);
+  color: var(--text-muted);
+}
+
+.chat-details-subhead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.chat-details-label {
+  font-size: var(--fs-xs);
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--text-subtle);
+}
+
+.chat-members {
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.chat-members-add {
+  padding-top: 8px;
+  border-top: 1px dashed var(--border);
+}
+
+.chat-member {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 5px 0;
+  font-size: var(--fs-base);
+}
+
+.chat-member-name {
+  margin-right: auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.chat-you {
+  color: var(--text-subtle);
+}
+
+/* ===== The "new conversation" pop-up ===== */
+.chat-mode {
+  display: flex;
+  gap: 4px;
+  margin-bottom: var(--space-2);
+}
+
+.chat-people {
+  list-style: none;
+  max-height: 260px;
+  overflow-y: auto;
+  margin: 0 -6px;
+}
+
+.chat-people-empty {
+  padding: 16px 10px;
+  text-align: center;
+  font-size: var(--fs-sm);
+  color: var(--text-muted);
+}
+
+.chat-person {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  padding: 8px 10px;
+  border-radius: var(--radius-sm);
+  font-size: var(--fs-base);
+  transition: background-color var(--transition);
+}
+
+.chat-person:hover {
+  background: var(--surface-sunken);
+}
+
+.chat-person-btn {
+  border: 1px solid transparent;
+  background: none;
+  color: var(--text);
+  text-align: left;
+}
+
+.chat-person-text {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+}
+
+.chat-person-name {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  font-weight: 500;
+}
+
+.chat-person-role {
+  font-size: var(--fs-xs);
+  color: var(--text-subtle);
+}
+
+/* ===== Narrow screens =====
+   Below 1100px the details panel stops being a column and becomes a panel over the
+   conversation; below 900px the list and the conversation are two separate screens. */
+@media (max-width: 1100px) {
+  .chat:has(.chat-details) {
+    grid-template-columns: 300px minmax(0, 1fr);
+  }
+
+  .chat-details {
+    position: fixed;
+    top: var(--header-height);
+    right: 0;
+    bottom: 0;
+    z-index: 25;
+    width: min(320px, 90vw);
+    border-radius: var(--radius-lg) 0 0 0;
+  }
+}
+
+@media (max-width: 900px) {
+  .chat,
+  .chat:has(.chat-details) {
+    grid-template-columns: minmax(0, 1fr);
+    /* The header is shorter here and the content padding smaller */
+    height: calc(100vh - var(--header-height) - 2 * var(--space-3));
+  }
+
+  /* One pane at a time: whichever the page says is in front */
+  .chat-pane-list .chat-window,
+  .chat-pane-conversation .chat-list {
+    display: none;
+  }
+
+  .chat-back {
+    display: grid;
+  }
+
+  .chat-bubble {
+    max-width: 88%;
+  }
+}

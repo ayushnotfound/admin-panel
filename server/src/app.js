@@ -9,11 +9,14 @@ import { notFound, errorHandler } from './middleware/errorHandler.js'
 import authRoutes from './routes/auth.js'
 import rolesRoutes from './routes/roles.js'
 import usersRoutes from './routes/users.js'
+import teamRoutes from './routes/team.js'
 import productsRoutes from './routes/products.js'
 import ordersRoutes from './routes/orders.js'
 import customersRoutes from './routes/customers.js'
 import dashboardRoutes from './routes/dashboard.js'
 import activityRoutes from './routes/activity.js'
+import notificationsRoutes from './routes/notifications.js'
+import chatRoutes from './routes/chat.js'
 import settingsRoutes from './routes/settings.js'
 import reportsRoutes from './routes/reports.js'
 import discountsRoutes from './routes/discounts.js'
@@ -53,11 +56,14 @@ app.get('/api/health', (req, res) => {
 app.use('/api/auth', authRoutes)
 app.use('/api/roles', rolesRoutes)
 app.use('/api/users', usersRoutes)
+app.use('/api/team', teamRoutes)
 app.use('/api/products', productsRoutes)
 app.use('/api/orders', ordersRoutes)
 app.use('/api/customers', customersRoutes)
 app.use('/api/dashboard', dashboardRoutes)
 app.use('/api/activity', activityRoutes)
+app.use('/api/notifications', notificationsRoutes)
+app.use('/api/chat', chatRoutes)
 app.use('/api/settings', settingsRoutes)
 app.use('/api/reports', reportsRoutes)
 app.use('/api/discounts', discountsRoutes)

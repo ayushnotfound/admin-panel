@@ -7,6 +7,7 @@ import { useAuth } from '../context/AuthContext'
 import { usePagedList } from '../hooks/usePagedList'
 import { getReports, downloadOrdersCsv, downloadProductsCsv, downloadCustomersCsv } from '../api/reports'
 import { formatMoney } from '../utils/money'
+import { percentChange } from '../utils/stats'
 import { paymentMethodLabels } from '../utils/orders'
 import './Reports.css'
 
@@ -40,22 +41,52 @@ const formatDay = (date) => new Intl.DateTimeFormat(undefined, { dateStyle: 'med
 const shortDay = (date) =>
   new Intl.DateTimeFormat(undefined, { day: 'numeric', month: 'short', timeZone: 'UTC' }).format(new Date(date))
 
+// How many days a range covers, counting both ends ("the 1st to the 1st" = 1 day)
+const dayCount = ({ from, to }) => Math.round((Date.parse(to) - Date.parse(from)) / DAY_MS) + 1
+
+// The same number of days, immediately BEFORE the chosen range. This is what the cards
+// compare against, so "+12%" always means "against the period just before this one" —
+// never against a number we invented.
+function previousRangeOf(range) {
+  const days = dayCount(range)
+  const endTime = Date.parse(range.from) - DAY_MS // the day before the range starts
+  return { from: dayText(new Date(endTime - (days - 1) * DAY_MS)), to: dayText(new Date(endTime)) }
+}
+
 function Reports() {
   const { can } = useAuth()
   const canExport = can('export_data')
 
-  const [range, setRange] = useState(quickRanges[1].range) // the last 30 days
+  const [range, setRange] = useState(() => quickRanges[1].range()) // the last 30 days
+  // Which quick button is the current choice ('' once the dates are edited by hand). It is
+  // kept next to the dates rather than worked out from them: "This month" and "Last 30 days"
+  // can be the exact same two dates on the 30th, and the button you pressed is the honest
+  // answer to "which one is selected?".
+  const [preset, setPreset] = useState(quickRanges[1].label)
+
   // The same hook the list pages use: it asks again whenever the dates change, keeps the old
   // numbers on screen (faded) while the new ones load, and ignores outdated answers.
   const { data, isLoading, error, reload } = usePagedList(getReports, range)
+
+  // A second, identical question about the period just before this one. Same endpoint, same
+  // hook — so the comparison on the cards is real data, not an estimate.
+  const previous = usePagedList(getReports, previousRangeOf(range))
 
   // Which download is running, and anything that went wrong with it
   const [busyExport, setBusyExport] = useState('')
   const [exportError, setExportError] = useState('')
 
+  const chooseQuickRange = (quick) => () => {
+    setRange(quick.range())
+    setPreset(quick.label)
+  }
+
   const changeDate = (field) => (event) => {
     const value = event.target.value
-    if (value) setRange((current) => ({ ...current, [field]: value }))
+    if (value) {
+      setRange((current) => ({ ...current, [field]: value }))
+      setPreset('') // typed dates are nobody's preset any more
+    }
   }
 
   const handleExport = (name, download) => async () => {
@@ -77,27 +108,64 @@ function Reports() {
 
   const { summary, daily, topProducts, byCategory, byStaff, byPaymentMethod } = data
 
+  // ----- The comparison with the period before -----
+  const days = dayCount(range)
+  const dayWord = days === 1 ? 'day' : 'days'
+  const before = previous.data?.summary
+  // Only compare against a period that actually had orders in it
+  const comparable = Boolean(before && before.orders > 0)
+  const comparisonPeriod = `vs previous ${days} ${dayWord}`
+  // `change` is a real percentage or null; `note` is what a card says in the null case, and
+  // each of these lines is a different reason for there being no percentage to show.
+  const comparisonNote = () => {
+    if (previous.isLoading) return 'comparing…'
+    if (previous.error) return 'no comparison available'
+    if (!comparable) return `no orders in the previous ${days} ${dayWord}`
+    // The period did have orders, but this particular figure was 0 in it — and you can't
+    // divide by nothing, so there is no percentage for this one card.
+    return `nothing to compare with in the previous ${days} ${dayWord}`
+  }
+  const noComparison = comparisonNote()
+  const compare = (now, was) => (comparable ? percentChange(now, was) : null)
+
+  // The share column needs the total of the column, worked out ONCE rather than once per row
+  const categoryTotalCents = byCategory.reduce((sum, row) => sum + row.revenueCents, 0)
+  // The widest bar in "top products", so the little bars can be drawn as a share of it
+  const topRevenueCents = topProducts.length > 0 ? topProducts[0].revenueCents : 0
+
   return (
     <div className={isLoading ? 'reports list-busy' : 'reports'} aria-busy={isLoading}>
       {/* ----- Which period? ----- */}
-      <div className="card">
+      <div className="card reports-range">
         <div className="reports-toolbar">
           <div>
             <h2 className="list-title">
               {formatDay(data.range.from)} → {formatDay(data.range.to)}
             </h2>
             <p className="list-count">
-              {summary.orders} {summary.orders === 1 ? 'order' : 'orders'}
+              {days} {dayWord} · {summary.orders} {summary.orders === 1 ? 'order' : 'orders'}
               {isLoading && ' · loading…'}
             </p>
           </div>
 
           <div className="list-filters">
-            {quickRanges.map((quick) => (
-              <button key={quick.label} className="btn btn-small" onClick={() => setRange(quick.range())}>
-                {quick.label}
-              </button>
-            ))}
+            {/* One group of buttons where one of them is the current choice.
+                `aria-pressed` is what makes that state real: the accent fill in
+                index.css hangs off the same attribute a screen reader reads, so
+                the two can never disagree. */}
+            <div className="reports-presets" role="group" aria-label="Quick date ranges">
+              {quickRanges.map((quick) => (
+                <button
+                  key={quick.label}
+                  className="btn btn-small"
+                  aria-pressed={preset === quick.label}
+                  onClick={chooseQuickRange(quick)}
+                >
+                  {quick.label}
+                </button>
+              ))}
+            </div>
+
             <label className="list-date">
               <span>From</span>
               <input className="input" type="date" value={range.from} max={range.to} onChange={changeDate('from')} />
@@ -117,49 +185,109 @@ function Reports() {
       </div>
 
       {/* ----- The totals ----- */}
-      {/* `change={null}` on purpose: a free period has nothing fixed to compare with, so the
-          cards show "New" instead of a made-up percentage. */}
+      {/* The percentages are measured against the same number of days immediately before the
+          chosen range (see previousRangeOf). When that period had no orders, the card says so
+          instead of showing a figure nothing supports. */}
       <div className="reports-stats">
-        <StatCard label="Net revenue" value={summary.revenueCents / 100} change={null} format="currency" icon="💰" />
-        <StatCard label="Orders" value={summary.orders} change={null} icon="🧾" />
-        <StatCard label="Items sold" value={summary.itemsSold} change={null} icon="📦" />
-        <StatCard label="Average order" value={summary.averageOrderCents / 100} change={null} format="currency" icon="📈" />
+        {/* `accent` singles this one out with the violet gradient and glow —
+            revenue is the number people come to this page for. Exactly one
+            card in the row gets it; see StatCard. */}
+        <StatCard
+          label="Net revenue"
+          value={summary.revenueCents / 100}
+          change={compare(summary.revenueCents, before?.revenueCents)}
+          period={comparisonPeriod}
+          note={noComparison}
+          format="currency"
+          icon="💰"
+          accent
+        />
+        <StatCard
+          label="Orders"
+          value={summary.orders}
+          change={compare(summary.orders, before?.orders)}
+          period={comparisonPeriod}
+          note={noComparison}
+          icon="🧾"
+        />
+        <StatCard
+          label="Items sold"
+          value={summary.itemsSold}
+          change={compare(summary.itemsSold, before?.itemsSold)}
+          period={comparisonPeriod}
+          note={noComparison}
+          icon="📦"
+        />
+        <StatCard
+          label="Average order"
+          value={summary.averageOrderCents / 100}
+          change={compare(summary.averageOrderCents, before?.averageOrderCents)}
+          period={comparisonPeriod}
+          note={noComparison}
+          format="currency"
+          icon="📈"
+        />
       </div>
 
       {/* What was taken, and what went back */}
-      <div className="card reports-money">
-        <div>
-          <span className="reports-money-label">Sold</span>
-          <strong>{formatMoney(summary.grossCents)}</strong>
+      <div className="card">
+        <div className="card-head">
+          <div>
+            <h3 className="card-title">Revenue breakdown</h3>
+            <p className="card-subtitle">What was rung up, what went back, and what the shop kept.</p>
+          </div>
         </div>
-        <div>
-          <span className="reports-money-label">Refunded</span>
-          <strong className="reports-refund">−{formatMoney(summary.refundedCents)}</strong>
-        </div>
-        <div>
-          <span className="reports-money-label">Kept</span>
-          <strong>{formatMoney(summary.revenueCents)}</strong>
-        </div>
-        <div>
-          <span className="reports-money-label">Orders with a return</span>
-          <strong>{summary.ordersWithReturns}</strong>
-        </div>
+
+        <dl className="reports-money">
+          <div className="reports-money-item">
+            <dt className="reports-money-label">Sold</dt>
+            <dd className="reports-money-value">{formatMoney(summary.grossCents)}</dd>
+          </div>
+          <div className="reports-money-item">
+            <dt className="reports-money-label">Refunded</dt>
+            <dd className="reports-money-value reports-refund">−{formatMoney(summary.refundedCents)}</dd>
+          </div>
+          {/* The one the eye should land on: it is the other two added up */}
+          <div className="reports-money-item is-total">
+            <dt className="reports-money-label">Kept</dt>
+            <dd className="reports-money-value">{formatMoney(summary.revenueCents)}</dd>
+          </div>
+          <div className="reports-money-item">
+            <dt className="reports-money-label">Orders with a return</dt>
+            <dd className="reports-money-value">{summary.ordersWithReturns}</dd>
+          </div>
+        </dl>
       </div>
 
       {/* ----- Day by day ----- */}
       <div className="card">
-        <h3 className="reports-heading">Revenue per day</h3>
+        <div className="card-head">
+          <div>
+            <h3 className="card-title">Revenue per day</h3>
+            <p className="card-subtitle">
+              Net of refunds · {days} {dayWord}
+            </p>
+          </div>
+          <span className="reports-chart-total">{formatMoney(summary.revenueCents)}</span>
+        </div>
         <LineChart
           data={daily.map((day) => ({ label: shortDay(day.date), value: day.revenueCents / 100 }))}
           valueLabel="Revenue"
           formatValue={(value) => formatMoney(value * 100)}
+          height={300}
         />
       </div>
 
       {/* ----- What sold ----- */}
       <div className="reports-columns">
         <div className="card">
-          <h3 className="reports-heading">Top products</h3>
+          <div className="card-head">
+            <div>
+              <h3 className="card-title">Top products</h3>
+              <p className="card-subtitle">By revenue, best first</p>
+            </div>
+          </div>
+
           {topProducts.length === 0 ? (
             <p className="list-empty">Nothing was sold in this period.</p>
           ) : (
@@ -168,25 +296,41 @@ function Reports() {
                 data={topProducts.map((product) => ({ label: product.sku, value: product.revenueCents / 100 }))}
                 valueLabel="Revenue"
                 formatValue={(value) => formatMoney(value * 100)}
+                height={220}
               />
               <div className="table-wrapper">
                 <table className="table">
                   <thead>
                     <tr>
+                      {/* The rank is a number, but it is not data to compare — it is the row's
+                          position, so it gets a narrow column of its own rather than a heading */}
+                      <th className="reports-rank-col">
+                        <span className="visually-hidden">Rank</span>#
+                      </th>
                       <th>Product</th>
                       <th className="num">Sold</th>
                       <th className="num">Revenue</th>
                     </tr>
                   </thead>
                   <tbody>
-                    {topProducts.map((product) => (
+                    {topProducts.map((product, index) => (
                       <tr key={product.productId}>
+                        <td className="reports-rank-col">
+                          <span className={index === 0 ? 'reports-rank is-first' : 'reports-rank'}>{index + 1}</span>
+                        </td>
                         <td>
-                          {product.name}
+                          <span className="cell-strong reports-product-name">{product.name}</span>
                           <span className="cell-sub">{product.sku}</span>
+                          {/* A bar as wide as this product's share of the best seller: the
+                              table's own numbers, drawn so the shape is readable at a glance */}
+                          <span
+                            className="reports-share-bar"
+                            style={{ '--share': `${topRevenueCents ? (product.revenueCents / topRevenueCents) * 100 : 0}%` }}
+                            aria-hidden="true"
+                          />
                         </td>
                         <td className="num">{product.quantitySold}</td>
-                        <td className="num">{formatMoney(product.revenueCents)}</td>
+                        <td className="num cell-strong">{formatMoney(product.revenueCents)}</td>
                       </tr>
                     ))}
                   </tbody>
@@ -197,7 +341,13 @@ function Reports() {
         </div>
 
         <div className="card">
-          <h3 className="reports-heading">By category</h3>
+          <div className="card-head">
+            <div>
+              <h3 className="card-title">By category</h3>
+              <p className="card-subtitle">Share of the money from product lines</p>
+            </div>
+          </div>
+
           {byCategory.length === 0 ? (
             <p className="list-empty">Nothing to show for this period.</p>
           ) : (
@@ -208,21 +358,30 @@ function Reports() {
                     <th>Category</th>
                     <th className="num">Sold</th>
                     <th className="num">Revenue</th>
-                    <th className="num">Share</th>
+                    <th className="num reports-share-col">Share</th>
                   </tr>
                 </thead>
                 <tbody>
-                  {byCategory.map((row) => (
-                    <tr key={row.category}>
-                      <td>{row.category}</td>
-                      <td className="num">{row.quantitySold}</td>
-                      <td className="num">{formatMoney(row.revenueCents)}</td>
-                      <td className="num">
-                        {/* Of the money that came from product lines, not of the order totals */}
-                        {Math.round((row.revenueCents / byCategory.reduce((sum, other) => sum + other.revenueCents, 0)) * 100)}%
-                      </td>
-                    </tr>
-                  ))}
+                  {byCategory.map((row) => {
+                    // Of the money that came from product lines, not of the order totals
+                    const share = categoryTotalCents ? (row.revenueCents / categoryTotalCents) * 100 : 0
+
+                    return (
+                      <tr key={row.category}>
+                        <td className="cell-strong">{row.category}</td>
+                        <td className="num">{row.quantitySold}</td>
+                        <td className="num">{formatMoney(row.revenueCents)}</td>
+                        <td className="num reports-share-col">
+                          <span className="reports-share">
+                            <span className="reports-share-track" aria-hidden="true">
+                              <span className="reports-share-fill" style={{ width: `${share}%` }} />
+                            </span>
+                            <span className="reports-share-text">{share.toFixed(1)}%</span>
+                          </span>
+                        </td>
+                      </tr>
+                    )
+                  })}
                 </tbody>
               </table>
             </div>
@@ -233,7 +392,9 @@ function Reports() {
       {/* ----- Who sold it, and how it was paid ----- */}
       <div className="reports-columns">
         <div className="card">
-          <h3 className="reports-heading">By staff member</h3>
+          <div className="card-head">
+            <h3 className="card-title">By staff member</h3>
+          </div>
           <div className="table-wrapper">
             <table className="table">
               <thead>
@@ -246,7 +407,7 @@ function Reports() {
               <tbody>
                 {byStaff.map((row) => (
                   <tr key={row.name}>
-                    <td>{row.name}</td>
+                    <td className="cell-strong">{row.name}</td>
                     <td className="num">{row.orders}</td>
                     <td className="num">{formatMoney(row.revenueCents)}</td>
                   </tr>
@@ -264,7 +425,9 @@ function Reports() {
         </div>
 
         <div className="card">
-          <h3 className="reports-heading">By payment method</h3>
+          <div className="card-head">
+            <h3 className="card-title">By payment method</h3>
+          </div>
           <div className="table-wrapper">
             <table className="table">
               <thead>
@@ -277,7 +440,7 @@ function Reports() {
               <tbody>
                 {byPaymentMethod.map((row) => (
                   <tr key={row.method}>
-                    <td>{paymentMethodLabels[row.method] ?? row.method}</td>
+                    <td className="cell-strong">{paymentMethodLabels[row.method] ?? row.method}</td>
                     <td className="num">{row.orders}</td>
                     <td className="num">{formatMoney(row.revenueCents)}</td>
                   </tr>
@@ -298,11 +461,15 @@ function Reports() {
       {/* ----- Take it to a spreadsheet ----- */}
       {canExport && (
         <div className="card">
-          <h3 className="reports-heading">Download as CSV</h3>
-          <p className="field-hint">
-            Opens in Excel, Numbers or Google Sheets. Orders and customers follow the dates above;
-            products are the catalogue as it is today.
-          </p>
+          <div className="card-head">
+            <div>
+              <h3 className="card-title">Download as CSV</h3>
+              <p className="card-subtitle">
+                Opens in Excel, Numbers or Google Sheets. Orders and customers follow the dates above;
+                products are the catalogue as it is today.
+              </p>
+            </div>
+          </div>
 
           <div className="reports-exports">
             <button className="btn" onClick={handleExport('orders', downloadOrdersCsv)} disabled={Boolean(busyExport)}>

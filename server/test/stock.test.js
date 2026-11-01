@@ -219,15 +219,14 @@ describe('GET /api/products/:id/stock-history', () => {
   })
 
   it('only shows that product, and answers 404 for an unknown one', async () => {
-    const asViewer = await loginAs(await createUser({ role: 'viewer' }))
     const asEmployee = await loginAs(await createUser({ role: 'employee' }))
     const one = await createProduct({ stock: 5 })
     const other = await createProduct({ stock: 5 })
     await adjust(asEmployee, other, { reason: 'received', quantity: 1 }).expect(200)
 
-    const res = await asViewer.get(`/api/products/${one.id}/stock-history`).expect(200)
+    const res = await asEmployee.get(`/api/products/${one.id}/stock-history`).expect(200)
     assert.equal(res.body.total, 0)
-    await asViewer.get('/api/products/6710c0ffee0000000000a001/stock-history').expect(404)
+    await asEmployee.get('/api/products/6710c0ffee0000000000a001/stock-history').expect(404)
   })
 })
 

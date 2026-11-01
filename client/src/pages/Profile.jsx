@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import FormField from '../components/FormField'
 import ChangePasswordForm from '../components/ChangePasswordForm'
+import ManagerCard from '../components/ManagerCard'
 import { useAuth } from '../context/AuthContext'
 import './Profile.css'
 
@@ -12,7 +13,7 @@ const formatDateTime = (iso) =>
 // Name and phone can be changed here; email and role only by an admin/manager on the Users page,
 // otherwise anyone could make themselves an admin.
 function Profile() {
-  const { user, updateProfile } = useAuth()
+  const { user, manager, updateProfile } = useAuth()
 
   // The form starts with the current values
   const [details, setDetails] = useState({ name: user.name, phone: user.phone })
@@ -105,6 +106,16 @@ function Profile() {
           </div>
         </dl>
       </section>
+
+      {/* Who I report to. Only employees have one, so for a manager or an admin this whole
+          card isn't there rather than being an empty box. */}
+      {manager && (
+        <section className="card">
+          <h2>My manager</h2>
+          <p className="profile-hint">Who to ask when something needs a decision.</p>
+          <ManagerCard manager={manager} />
+        </section>
+      )}
 
       <section className="card">
         <h2>Change password</h2>

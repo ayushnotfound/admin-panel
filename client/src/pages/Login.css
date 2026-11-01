@@ -6,20 +6,27 @@
   padding: 16px;
 }
 
+/* The sign-in box is the only thing on the page, so it is allowed the full
+   accent treatment: the faint violet gradient and the halo that elsewhere are
+   reserved for one card in a row. */
 .login-card {
   width: 100%;
   max-width: 400px;
   padding: 32px;
+  background-image: var(--card-accent);
+  box-shadow: var(--glass-shadow), var(--glow), inset 0 1px 0 var(--glass-highlight);
 }
 
 .login-logo {
   font-weight: 700;
-  color: var(--primary);
+  color: var(--primary-text);
   font-size: 1.1rem;
 }
 
 .login-title {
-  font-size: 1.5rem;
+  font-size: var(--fs-xl);
+  font-weight: 650;
+  letter-spacing: -0.01em;
   margin: 8px 0 20px;
 }
 

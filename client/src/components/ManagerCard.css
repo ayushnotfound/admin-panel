@@ -1,0 +1,45 @@
+/* The "who I report to" card (ManagerCard.jsx) */
+
+.manager-card {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+}
+
+/* The same violet circle as the header avatar — one visual idea for "a person" */
+.manager-avatar {
+  width: 44px;
+  height: 44px;
+  flex: none;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  background: var(--primary-gradient);
+  color: var(--on-primary);
+  font-size: var(--fs-base);
+  font-weight: 700;
+}
+
+.manager-text {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+}
+
+.manager-name {
+  font-size: var(--fs-md);
+  font-weight: 600;
+}
+
+.manager-email,
+.manager-phone {
+  font-size: var(--fs-sm);
+  color: var(--text-muted);
+  overflow-wrap: anywhere;
+}
+
+.manager-email:hover {
+  color: var(--primary-text);
+  text-decoration: underline;
+}

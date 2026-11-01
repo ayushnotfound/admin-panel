@@ -47,7 +47,7 @@ describe('POST /api/auth/login', () => {
     assert.equal(res.body.user.tokenVersion, undefined)
     assert.ok(res.body.permissions.includes('manage_users'))
     assert.ok(!res.body.permissions.includes('delete_users'))
-    assert.deepEqual(res.body.assignableRoles, ['employee', 'viewer'])
+    assert.deepEqual(res.body.assignableRoles, ['employee'])
   })
 
   it('sets two httpOnly, SameSite=Strict cookies — the refresh one only for /api/auth', async () => {
@@ -114,10 +114,10 @@ describe('GET /api/auth/me', () => {
   it('reads the role from the database on every request, so changes apply at once', async () => {
     const user = await createUser({ role: 'manager' })
     const agent = await loginAs(user)
-    await User.updateOne({ _id: user.id }, { role: 'viewer' })
+    await User.updateOne({ _id: user.id }, { role: 'employee' })
 
     const res = await agent.get('/api/auth/me').expect(200)
-    assert.equal(res.body.user.role, 'viewer')
+    assert.equal(res.body.user.role, 'employee')
     assert.ok(!res.body.permissions.includes('manage_users'))
   })
 
@@ -188,16 +188,16 @@ describe('POST /api/auth/logout', () => {
 
 describe('PATCH /api/auth/me', () => {
   it('changes your own name and phone, but never your role', async () => {
-    const user = await createUser({ role: 'viewer' })
+    const user = await createUser({ role: 'employee' })
     const agent = await loginAs(user)
     const res = await agent
       .patch('/api/auth/me')
-      .send({ name: '  Vic Viewer ', phone: '+1 555 0100', role: 'admin', isActive: false })
+      .send({ name: '  Vic Nolan ', phone: '+1 555 0100', role: 'admin', isActive: false })
       .expect(200)
 
-    assert.equal(res.body.user.name, 'Vic Viewer')
+    assert.equal(res.body.user.name, 'Vic Nolan')
     assert.equal(res.body.user.phone, '+1 555 0100')
-    assert.equal(res.body.user.role, 'viewer')
+    assert.equal(res.body.user.role, 'employee')
     assert.equal(res.body.user.isActive, true)
   })
 

@@ -1,4 +1,5 @@
 import { formatMoney, formatRate } from './money'
+import { customerSourceLabels } from './customers'
 
 // Turns an activity log entry into words for people. The server stores DATA
 // ({ action: 'product.updated', changes: [{ field: 'priceCents', from: 2499, to: 1999 }] }),
@@ -14,6 +15,7 @@ const fieldNames = {
   email: 'email',
   phone: 'phone',
   role: 'role',
+  manager: 'manager', // Phase 19 (the from/to are names, not ids)
   isActive: 'status',
   sku: 'SKU',
   category: 'category',
@@ -41,6 +43,10 @@ const fieldNames = {
   returnedCount: 'items returned',
   reason: 'reason',
   restocked: 'back on the shelf',
+  // Customer records (Phase 20)
+  company: 'company',
+  source: 'how we met them',
+  address: 'address',
   // Discounts and tax (Phase 17)
   type: 'kind',
   value: 'value',
@@ -59,6 +65,8 @@ function formatValue(area, field, value) {
   if (field.endsWith('Cents')) return formatMoney(value)
   if (field === 'restocked') return value ? 'yes' : 'no' // true/false reads badly here
   if (field === 'taxRateBasisPoints') return formatRate(value) // 2000 → "20%"
+  // `source` holds the server's own value ('walk_in'); customerSourceLabels owns the wording
+  if (field === 'source') return customerSourceLabels[value] ?? value
   // A date field holds a full timestamp; only the day is interesting here
   if (field === 'startsAt' || field === 'endsAt') return new Date(value).toLocaleDateString()
   if (field === 'isActive') {
@@ -135,6 +143,15 @@ export function describeActivity({ area, action, target, changes }) {
     case 'user.updated':
       if (onlyActiveChange) return { text: `${onlyActiveChange.to ? 'reactivated' : 'deactivated'} ${target.label}`, details: [] }
       return { text: `edited user ${target.label}`, details }
+    // Phase 19: the two managers are in `changes` as NAMES, so the sentence can read the way
+    // somebody would say it out loud — "moved Ella Employee from Max Manager to Priya Patel".
+    case 'user.manager_changed': {
+      const move = changes.find((change) => change.field === 'manager')
+      if (!move) return { text: `changed the manager of ${target.label}`, details: [] }
+      if (!move.from) return { text: `put ${target.label} on ${move.to}'s team`, details: [] }
+      if (!move.to) return { text: `took ${target.label} off ${move.from}'s team`, details: [] }
+      return { text: `moved ${target.label} from ${move.from} to ${move.to}`, details: [] }
+    }
     case 'user.password_reset':
       return { text: `reset the password of ${target.label}`, details: [] }
     case 'user.deleted':
@@ -159,6 +176,15 @@ export function describeActivity({ area, action, target, changes }) {
       if (to === 'cancelled') return { text: `cancelled ${target.label}`, details: [] }
       return { text: `moved ${target.label} from ${from} to ${to}`, details: [] }
     }
+
+    // Customer records (Phase 20). "record" is in every sentence on purpose: deleting a
+    // record is not deleting a customer — their orders, and so the customer, stay.
+    case 'customer.created':
+      return { text: `added customer record for ${target.label}`, details }
+    case 'customer.updated':
+      return { text: `edited the record of ${target.label}`, details }
+    case 'customer.deleted':
+      return { text: `deleted the record of ${target.label}`, details: [] }
 
     case 'discount.created':
       return { text: `created discount code ${target.label}`, details }

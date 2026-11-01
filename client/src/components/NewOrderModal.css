@@ -69,7 +69,7 @@
   padding: 12px;
   border: 1px solid var(--border);
   border-radius: var(--radius);
-  background: var(--bg);
+  background: var(--surface-sunken);
 }
 
 /* The discount code box: input + Apply button side by side */
