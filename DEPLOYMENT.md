@@ -26,7 +26,7 @@ Render deploys straight from a GitHub repository.
 
 ## 2. Create the database (MongoDB Atlas)
 
-1. Sign up at [mongodb.com/atlas](https://www.mongodb.com/atlas) and create a **free cluster** (M0). Pick a region close to where you'll host the server.
+1. Sign up at [mongodb.com/atlas](https://www.mongodb.com/atlas) and create a **free cluster** (M0). Pick **the same region as the Render service** — `render.yaml` says `singapore`, so choose AWS / Asia-Pacific (Singapore) here. A cluster on another continent adds ~200ms to every query.
 2. **Database Access** → *Add new database user* → username + a long generated password → role "Read and write to any database". Save the password somewhere safe.
 3. **Network Access** → *Add IP address* → **Allow access from anywhere (`0.0.0.0/0`)**. Render's free plan has no fixed IP address, so this is needed; the database is still protected by the username and password.
 4. **Connect** → *Drivers* → copy the connection string. It looks like

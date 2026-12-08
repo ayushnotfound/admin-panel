@@ -5,6 +5,9 @@ services:
     name: admin-panel
     runtime: node
     plan: free
+    # Singapore is the closest region to India. Atlas must be in the SAME region, or every
+    # database query crosses an ocean (~200ms each) and the whole app feels slow.
+    region: singapore
     # --include=dev: Vite (needed to BUILD React) is a dev dependency, and npm would
     # otherwise skip dev dependencies because NODE_ENV is "production"
     buildCommand: npm ci --include=dev && npm run build
