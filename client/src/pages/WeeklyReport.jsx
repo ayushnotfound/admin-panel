@@ -1,8 +1,13 @@
 import { useState } from 'react'
+import { useSearchParams } from 'react-router-dom'
 import StatCard from '../components/StatCard'
 import BarChart from '../components/BarChart'
 import ListPlaceholder from '../components/ListPlaceholder'
 import ExportButton from '../components/ExportButton'
+import PersonPicker from '../components/PersonPicker'
+import MyWeeklyReport from '../components/MyWeeklyReport'
+import TeamWeeklyReports from '../components/TeamWeeklyReports'
+import { useAuth } from '../context/AuthContext'
 import { usePagedList } from '../hooks/usePagedList'
 import { getWeeklyReport, downloadWeeklyCsv } from '../api/reports'
 import { formatMoney } from '../utils/money'
@@ -39,28 +44,60 @@ function describeChange(change) {
 }
 
 function WeeklyReport() {
+  const { can, user } = useAuth()
+
   // Which week is on screen. Empty = "the week we are in", which is what the server answers
   // when it isn't told; the week it picked comes back in the answer, so the arrows below
   // always have something real to step from.
-  const [week, setWeek] = useState('')
+  // ----- A week that can arrive in the URL -----
+  // The bell links here as `/reports/weekly?week=2026-W44` (Phase 25), so the page opens on the
+  // week the notification was about. The arrows still own the value afterwards — the URL is
+  // only ever a STARTING point, exactly as `?search=` is on Orders and Products.
+  const [searchParams] = useSearchParams()
+  const [week, setWeek] = useState(() => searchParams.get('week') ?? '')
+
+  // ...and read again if the URL changes while this page is already open: following a second
+  // bell link must move the week, not be ignored because the page happens to be mounted.
+  // Adjusting state during render (React's own pattern) rather than in an effect, so the page
+  // never paints the wrong week first.
+  const urlWeek = searchParams.get('week')
+  const [appliedUrlWeek, setAppliedUrlWeek] = useState(urlWeek)
+  if (urlWeek !== appliedUrlWeek) {
+    setAppliedUrlWeek(urlWeek)
+    if (urlWeek !== null) setWeek(urlWeek)
+  }
+
+  // ...and whose week (Phase 24). '' is the whole scope the server gives you: your own work,
+  // your team's, or the shop's.
+  const [person, setPerson] = useState('')
 
   // The same hook the list pages use: it keeps the week on screen (faded) while the next one
   // loads, and ignores an answer that arrives after you have clicked on again.
-  const { data, isLoading, error, reload } = usePagedList(getWeeklyReport, week ? { week } : {})
+  const { data, isLoading, error, reload } = usePagedList(getWeeklyReport, { ...(week ? { week } : {}), person })
 
   if (!data) {
     return <ListPlaceholder loadingText="Loading the week…" error={error} onRetry={reload} what="weekly report" />
   }
 
-  const { week: info, summary, previous, daily, topProducts, byStaff, byCategory, needsReorder } = data
+  const { week: info, summary, people, previous, daily, topProducts, byStaff, byCategory, needsReorder, person: about } = data
 
   // Every card compares with the SAME week before, so "+12%" always means one thing here
   const change = (now, before) => percentChange(now, before)
   const revenueChange = change(summary.revenueCents, previous.summary.revenueCents)
   const noComparison = `nothing to compare with in ${previous.week}`
 
+  // Am I looking at a colleague's numbers? (The picker above; `about` is the server's answer.)
+  // My own report has nothing to do with their week, so the panel at the bottom steps aside.
+  const aboutSomebodyElse = Boolean(about && about.id !== user.id)
+  // Has the week on screen begun? Answered from what the SERVER already said about it rather
+  // than from the browser's clock: `isCurrent` is the week we are in, and `hasNext` means
+  // there is a later week to step to — which only a week in the past has.
+  const hasStarted = info.isCurrent || info.hasNext
+
   const best = topProducts[0]
-  const busiest = byStaff[0]
+  // `byStaff` is absent for ONE person's week — a table of one row would only repeat the
+  // totals above it — so both the sentence and the table below check before using it.
+  const busiest = byStaff?.[0]
   const revenueSentence = describeChange(revenueChange)
 
   const cards = [
@@ -68,6 +105,11 @@ function WeeklyReport() {
     { id: 'orders', label: 'Orders', value: summary.orders, change: change(summary.orders, previous.summary.orders), format: 'number', icon: '📦' },
     { id: 'items', label: 'Items sold', value: summary.itemsSold, change: change(summary.itemsSold, previous.summary.itemsSold), format: 'number', icon: '🛒' },
     { id: 'average', label: 'Average order', value: summary.averageOrderCents / 100, change: change(summary.averageOrderCents, previous.summary.averageOrderCents), format: 'currency', icon: '🧾' },
+    // The people side of the week (Phase 25). "New customers" counts the RECORDS somebody sat
+    // down and wrote; "Leads won" counts the people whose FIRST order landed in this week —
+    // which is what Phase 23 decided winning a lead means, read as a date.
+    { id: 'newCustomers', label: 'New customers', value: people.newCustomers, change: change(people.newCustomers, previous.people.newCustomers), format: 'number', icon: '🤝' },
+    { id: 'leadsWon', label: 'Leads won', value: people.leadsWon, change: change(people.leadsWon, previous.people.leadsWon), format: 'number', icon: '🎯' },
   ]
 
   // Mon…Sun, labelled by day name — seven bars, so every one of them fits
@@ -92,7 +134,8 @@ function WeeklyReport() {
         </div>
 
         <div className="weekly-actions">
-          <ExportButton download={downloadWeeklyCsv} params={{ week: info.key }} label="Export week" />
+          <PersonPicker value={person} onChange={setPerson} everyoneLabel="Everyone" />
+          <ExportButton download={downloadWeeklyCsv} params={{ week: info.key, person }} label="Export week" />
           {/* The browser's own print dialog — which is also how you save it as a PDF */}
           <button className="btn btn-small" onClick={() => window.print()}>
             Print
@@ -118,6 +161,9 @@ function WeeklyReport() {
             </h2>
             <p className="card-subtitle">
               {formatSpan(info.from, info.to)} · Monday to Sunday
+              {/* Whose week, when it is one person's. The server sends the name (Phase 24), so
+                  the printed sheet says whose report it is without the browser working it out. */}
+              {about && <> · {about.name}</>}
             </p>
           </div>
         </header>
@@ -214,31 +260,33 @@ function WeeklyReport() {
             )}
           </section>
 
-          <section>
-            <h3 className="card-title">Who was on the till</h3>
-            {byStaff.length === 0 ? (
-              <p className="weekly-empty">Nobody took an order this week.</p>
-            ) : (
-              <table className="table weekly-table">
-                <thead>
-                  <tr>
-                    <th>Name</th>
-                    <th className="num">Orders</th>
-                    <th className="num">Revenue</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {byStaff.map((person) => (
-                    <tr key={person.name}>
-                      <td className="cell-strong">{person.name}</td>
-                      <td className="num">{person.orders}</td>
-                      <td className="num">{formatMoney(person.revenueCents)}</td>
+          {byStaff && (
+            <section>
+              <h3 className="card-title">Who was on the till</h3>
+              {byStaff.length === 0 ? (
+                <p className="weekly-empty">Nobody took an order this week.</p>
+              ) : (
+                <table className="table weekly-table">
+                  <thead>
+                    <tr>
+                      <th>Name</th>
+                      <th className="num">Orders</th>
+                      <th className="num">Revenue</th>
                     </tr>
-                  ))}
-                </tbody>
-              </table>
+                  </thead>
+                  <tbody>
+                    {byStaff.map((person) => (
+                      <tr key={person.name}>
+                        <td className="cell-strong">{person.name}</td>
+                        <td className="num">{person.orders}</td>
+                        <td className="num">{formatMoney(person.revenueCents)}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
             )}
           </section>
+          )}
 
           <section>
             <h3 className="card-title">By category</h3>
@@ -302,6 +350,22 @@ function WeeklyReport() {
           back and money that went back are subtracted from the week of the order they belong to.
         </footer>
       </div>
+
+      {/* ----- The words (Phase 25) ----- */}
+      {/* Everything above this line the server WORKS OUT from the orders. Everything below it
+          is what people wrote: your own week, and — for whoever may reply to one — your
+          team's. The two halves are joined by nothing but the week on screen, which is why a
+          late return can correct the numbers without touching anybody's words.
+
+          Your own panel is hidden while you are reading somebody ELSE's numbers: the report
+          you would be writing is not the one on screen, and two different people's weeks in
+          one place is how somebody ends up typing into the wrong one. */}
+      {/* `key` is the week: changing it REMOUNTS the panel, which is how a half-typed report
+          for one week can't end up on screen under another week's heading — and it saves the
+          panel from having to reset its own form state in an effect. */}
+      {!aboutSomebodyElse && <MyWeeklyReport key={info.key} week={info.key} hasStarted={hasStarted} />}
+
+      {can('review_reports') && <TeamWeeklyReports week={info.key} />}
     </div>
   )
 }

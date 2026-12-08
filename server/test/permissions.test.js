@@ -4,6 +4,7 @@ import { openTestDB, clearTestDB, closeTestDB, createUser, createProduct, loginA
 import Order from '../src/models/Order.js'
 import Discount from '../src/models/Discount.js'
 import Customer from '../src/models/Customer.js'
+import WeeklyReport from '../src/models/WeeklyReport.js'
 
 // The PERMISSION MATRIX: every role × every protected endpoint.
 // It answers one question per cell: "is this role let through the door, or stopped with 403?"
@@ -34,20 +35,36 @@ async function makeTargets(actor) {
   })
   const product = await createProduct({ stock: 100 })
   const discount = await Discount.create({ code: `MXD-${++unique}`, type: 'percent', value: 500 })
+  // Owned by the ACTOR, for the same reason the employee above is on their team: since Phase 23
+  // a record outside your scope answers 404, so without this every manager and employee row
+  // below would fail on the scope rule and tell us nothing about the permission.
   const customer = await Customer.create({
     name: `Matrix Record ${++unique}`,
     email: `matrix.record${unique}@test.com`,
+    owner: actor._id,
     createdBy: { id: user._id, name: user.name },
   })
+  // Taken by the ACTOR, for the third time the same reason: since Phase 24 an order outside
+  // your scope answers 404, and a 404 would tell us nothing about whether the role is allowed
+  // through the door. (An employee's own order is in everybody's scope above them, because the
+  // employee here reports to the manager when the actor is one.)
   const order = await Order.create({
     orderNumber: `ORD-${80000 + ++unique}`,
     customer: { name: 'Matrix Customer' },
     items: [{ product: product._id, name: product.name, sku: product.sku, priceCents: 100, quantity: 1 }],
     totalCents: 100,
     itemCount: 1,
-    createdBy: { id: user._id, name: user.name },
+    createdBy: { id: actor._id, name: actor.name },
   })
-  return { user, manager, product, order, discount, customer }
+  // A weekly report written by somebody ELSE (the employee above), because you can never
+  // review your own — that is a rule about the action, not about the role, and a 403 from it
+  // would look exactly like the permission being missing (Phase 25).
+  const report = await WeeklyReport.create({
+    week: '2026-W44',
+    author: { id: user._id, name: user.name },
+    highlights: 'Matrix week',
+  })
+  return { user, manager, product, order, discount, customer, report }
 }
 
 const endpoints = [
@@ -116,7 +133,7 @@ const endpoints = [
   },
 
   // Customers: SEEING them is the same permission as viewing orders (the page shows the
-  // orders' own details, added up). Writing a RECORD down needs `manage_customers`, which
+  // orders' own details, added up). Writing a RECORD down needs `manage_own_customers`, which
   // employees have too — the person at the counter is the one who hears the new phone number.
   { method: 'get', path: () => '/api/customers', allowed: ALL },
   {
@@ -131,7 +148,25 @@ const endpoints = [
     body: () => ({ company: 'Matrix Ltd' }),
     allowed: SELLERS,
   },
+  // Handing one over is a step up: organising the shop's work rather than doing it.
+  {
+    method: 'post',
+    path: (t) => `/api/customers/${t.customer.id}/assign`,
+    body: (t) => ({ ownerId: t.user.id }),
+    allowed: STAFF,
+  },
   { method: 'delete', path: (t) => `/api/customers/${t.customer.id}`, allowed: SELLERS },
+
+  // Weekly reports (Phase 25). WRITING your own needs nothing beyond `view_reports`, which
+  // every role has — reading a colleague's week and replying to it is the step up.
+  { method: 'get', path: () => '/api/weekly-reports', allowed: ALL },
+  { method: 'post', path: () => '/api/weekly-reports', body: () => ({ week: '2026-W44', highlights: 'Mine' }), allowed: ALL },
+  {
+    method: 'post',
+    path: (t) => `/api/weekly-reports/${t.report.id}/review`,
+    body: () => ({ comment: 'Read it' }),
+    allowed: STAFF,
+  },
 
   // Dashboard
   { method: 'get', path: () => '/api/dashboard', allowed: ALL },
@@ -206,6 +241,7 @@ const placeholders = {
   order: { id: ':id' },
   discount: { id: ':id', code: 'CODE' },
   customer: { id: ':id' },
+  report: { id: ':id' },
 }
 
 describe('permission matrix', () => {

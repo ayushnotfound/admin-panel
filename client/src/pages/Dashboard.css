@@ -12,6 +12,18 @@
   color: var(--text);
 }
 
+/* The "whose numbers?" picker (Phase 24). It sits on its own line above the cards and is
+   empty for an employee — PersonPicker renders nothing when there is nobody to pick between —
+   so `:empty` takes the gap away rather than leaving a hole above the first card. */
+.dashboard-toolbar {
+  display: flex;
+  justify-content: flex-end;
+}
+
+.dashboard-toolbar:empty {
+  display: none;
+}
+
 /* 4 cards per row on desktop → 2 on tablet → 1 on phone.
    auto-fit + minmax does this automatically, no media query needed! */
 .dashboard-stats {

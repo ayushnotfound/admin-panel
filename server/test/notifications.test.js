@@ -5,11 +5,13 @@ import { app, openTestDB, clearTestDB, closeTestDB, createUser, createProduct, l
 import Order from '../src/models/Order.js'
 import StockMovement from '../src/models/StockMovement.js'
 import User from '../src/models/User.js'
+import Customer from '../src/models/Customer.js'
+import WeeklyReport from '../src/models/WeeklyReport.js'
 
 // The notification bell (API.md, section 15).
 //
 // The thing worth testing here is that nothing is STORED: every item is worked out from the
-// orders, returns and stock movements that already exist. So each test writes the underlying
+// orders, returns, stock movements and customer records that already exist. So each test writes the underlying
 // thing (an order, a return, a movement) and then asks the bell whether it noticed.
 
 before(openTestDB)
@@ -253,5 +255,212 @@ describe('POST /api/notifications/seen', () => {
 
     const res = await agent.get('/api/auth/me').expect(200)
     assert.equal('notificationsSeenAt' in res.body.user, false)
+  })
+})
+
+// ===== "Somebody gave me a customer" (Phase 23) =====
+//
+// The fourth kind, and the one that stretches the "nothing is stored" rule furthest: there is
+// no event to read, so the bell works it out from the two fields the RECORD keeps (`assignedBy`
+// and `assignedAt`). Hand the customer on again and those are overwritten — which is right,
+// because the old hand-over has stopped being true.
+describe('GET /api/notifications: a customer handed to me (Phase 23)', () => {
+  // A record owned by `owner`, handed over by `by` at a time we choose
+  const handOver = ({ owner, by, assignedAt = new Date(), ...fields }) =>
+    Customer.create({
+      name: 'Priya Shah',
+      email: `priya${++count}@example.com`,
+      owner: owner._id,
+      assignedBy: by && { id: by._id, name: by.name },
+      assignedAt,
+      createdBy: { id: by?._id ?? owner._id, name: by?.name ?? owner.name },
+      ...fields,
+    })
+
+  it('tells me when a manager hands me a lead, and calls them a lead', async () => {
+    const max = await createUser({ role: 'manager', name: 'Max Manager' })
+    const me = await createUser({ role: 'employee', name: 'Ella Employee', manager: max._id })
+    const record = await handOver({ owner: me, by: max, name: 'Priya Shah' })
+
+    const agent = await loginAs(me)
+    const res = await agent.get('/api/notifications').expect(200)
+
+    assert.equal(res.body.items.length, 1)
+    assert.deepEqual(
+      { ...res.body.items[0], id: 'checked below', at: 'checked below' },
+      {
+        id: 'checked below',
+        at: 'checked below',
+        kind: 'customer_assigned',
+        customerId: String(record._id),
+        email: record.email,
+        name: 'Priya Shah',
+        status: 'lead', // they haven't ordered, so they are a lead — worked out, never stored
+        actorName: 'Max Manager',
+        unread: true,
+      },
+    )
+    // The time is part of the id, so being handed the same person twice is two pieces of news
+    assert.match(res.body.items[0].id, new RegExp(`^customer-assigned-${record._id}-\\d+$`))
+  })
+
+  it('calls them a customer once they have ordered something', async () => {
+    const max = await createUser({ role: 'manager', name: 'Max Manager' })
+    const me = await createUser({ role: 'employee', manager: max._id })
+    const record = await handOver({ owner: me, by: max })
+    await createOrder({ by: max, customer: { name: 'Priya Shah', email: record.email } })
+
+    const agent = await loginAs(me)
+    const res = await agent.get('/api/notifications').expect(200)
+
+    const assigned = res.body.items.find((item) => item.kind === 'customer_assigned')
+    assert.equal(assigned.status, 'customer')
+  })
+
+  it('leaves out the ones I handed to myself, and other people\'s customers', async () => {
+    const max = await createUser({ role: 'manager', name: 'Max Manager' })
+    const me = await createUser({ role: 'employee', manager: max._id })
+    const colleague = await createUser({ role: 'employee', name: 'Sam Seller', manager: max._id })
+
+    await handOver({ owner: me, by: me }) // I moved it myself — I was there
+    await handOver({ owner: colleague, by: max }) // not mine at all
+    await Customer.create({
+      name: 'Nobody Handed This Over',
+      email: 'written@example.com',
+      owner: me._id,
+      createdBy: { id: me._id, name: me.name },
+    }) // mine, but written down rather than handed over: no assignedAt, so no item
+
+    const agent = await loginAs(me)
+    const res = await agent.get('/api/notifications').expect(200)
+    assert.deepEqual(res.body.items, [])
+  })
+
+  it('forgets a hand-over older than the window', async () => {
+    const max = await createUser({ role: 'manager', name: 'Max Manager' })
+    const me = await createUser({ role: 'employee', manager: max._id })
+    await handOver({ owner: me, by: max, assignedAt: daysAgo(20) })
+
+    const agent = await loginAs(me)
+    assert.deepEqual((await agent.get('/api/notifications').expect(200)).body.items, [])
+  })
+
+  it('counts as read once the bell has been opened', async () => {
+    const max = await createUser({ role: 'manager', name: 'Max Manager' })
+    const me = await createUser({ role: 'employee', manager: max._id })
+    await handOver({ owner: me, by: max, assignedAt: daysAgo(1) })
+
+    const agent = await loginAs(me)
+    await agent.post('/api/notifications/seen').expect(200)
+
+    const res = await agent.get('/api/notifications').expect(200)
+    assert.equal(res.body.unread, 0)
+    assert.equal(res.body.items[0].unread, false) // still listed — only the marker goes
+  })
+})
+
+// ----- "Somebody's week is waiting for me", and "my week has been read" (Phase 25) -----
+// Both kinds are worked out from the submitted report itself: there is no event row anywhere,
+// exactly like being handed a customer above.
+describe('the weekly report kinds', () => {
+  // A submitted report, written at a time we choose (backdated through `.collection`, because
+  // Mongoose treats createdAt as immutable)
+  async function submit({ by, week = '2026-W44', createdAt, review }) {
+    const report = await WeeklyReport.create({
+      week,
+      author: { id: by._id, name: by.name },
+      highlights: 'Sold three laptops',
+      ...(review ? { review } : {}),
+    })
+    if (createdAt) await WeeklyReport.collection.updateOne({ _id: report._id }, { $set: { createdAt } })
+    return report
+  }
+
+  it('tells a manager that their employee’s week is waiting for a reply', async () => {
+    const max = await createUser({ role: 'manager', name: 'Max Manager' })
+    const ella = await createUser({ role: 'employee', name: 'Ella Employee', manager: max._id })
+    const report = await submit({ by: ella, createdAt: daysAgo(1) })
+
+    const res = await (await loginAs(max)).get('/api/notifications').expect(200)
+
+    assert.equal(res.body.items.length, 1)
+    assert.deepEqual(
+      { ...res.body.items[0], at: 'checked below' },
+      {
+        id: `report-submitted-${report._id}`,
+        at: 'checked below',
+        kind: 'report_submitted',
+        reportId: String(report._id),
+        week: '2026-W44',
+        actorName: 'Ella Employee',
+        unread: true,
+      },
+    )
+  })
+
+  it('stops mentioning it once it has been reviewed', async () => {
+    const max = await createUser({ role: 'manager', name: 'Max Manager' })
+    const ella = await createUser({ role: 'employee', name: 'Ella Employee', manager: max._id })
+    await submit({ by: ella, createdAt: daysAgo(1), review: { by: { id: max._id, name: max.name }, comment: 'Good', at: daysAgo(1) } })
+
+    // A STATE, not an event: what is news is what is still waiting, so a report that has been
+    // dealt with simply stops being listed (the same shape as `low_stock`).
+    const res = await (await loginAs(max)).get('/api/notifications').expect(200)
+    assert.deepEqual(res.body.items.filter((item) => item.kind === 'report_submitted'), [])
+  })
+
+  it('leaves out my own week, and another team’s', async () => {
+    const max = await createUser({ role: 'manager', name: 'Max Manager' })
+    const other = await createUser({ role: 'manager', name: 'Other Manager' })
+    const theirs = await createUser({ role: 'employee', name: 'Not My Team', manager: other._id })
+
+    await submit({ by: max, createdAt: daysAgo(1) }) // my own: not mine to review
+    await submit({ by: theirs, createdAt: daysAgo(1) }) // another team's
+
+    const res = await (await loginAs(max)).get('/api/notifications').expect(200)
+    assert.deepEqual(res.body.items, [])
+  })
+
+  it('an employee is never asked to review anybody', async () => {
+    const max = await createUser({ role: 'manager', name: 'Max Manager' })
+    const ella = await createUser({ role: 'employee', name: 'Ella Employee', manager: max._id })
+    const sam = await createUser({ role: 'employee', name: 'Sam Shopfloor', manager: max._id })
+    await submit({ by: sam, createdAt: daysAgo(1) })
+
+    // `review_reports` is the permission for the page this item links to, and an employee
+    // hasn't got it — so the question is never even asked for them.
+    const res = await (await loginAs(ella)).get('/api/notifications').expect(200)
+    assert.deepEqual(res.body.items, [])
+  })
+
+  it('tells the author that their week has been read, and what was said', async () => {
+    const max = await createUser({ role: 'manager', name: 'Max Manager' })
+    const ella = await createUser({ role: 'employee', name: 'Ella Employee', manager: max._id })
+    const report = await submit({
+      by: ella,
+      createdAt: daysAgo(2),
+      review: { by: { id: max._id, name: max.name }, comment: 'Good week — thanks', at: daysAgo(1) },
+    })
+
+    const res = await (await loginAs(ella)).get('/api/notifications').expect(200)
+
+    const item = res.body.items.find((entry) => entry.kind === 'report_reviewed')
+    assert.equal(item.reportId, String(report._id))
+    assert.equal(item.week, '2026-W44')
+    assert.equal(item.comment, 'Good week — thanks')
+    assert.equal(item.actorName, 'Max Manager')
+    assert.equal(item.unread, true)
+  })
+
+  it('forgets a review older than the window', async () => {
+    const max = await createUser({ role: 'manager', name: 'Max Manager' })
+    const ella = await createUser({ role: 'employee', name: 'Ella Employee', manager: max._id })
+    await submit({
+      by: ella,
+      createdAt: daysAgo(30),
+      review: { by: { id: max._id, name: max.name }, comment: 'Old news', at: daysAgo(20) },
+    })
+
+    assert.deepEqual((await (await loginAs(ella)).get('/api/notifications').expect(200)).body.items, [])
   })
 })

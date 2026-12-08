@@ -5,6 +5,7 @@ import BarChart from '../components/BarChart'
 import LineChart from '../components/LineChart'
 import ListPlaceholder from '../components/ListPlaceholder'
 import OrderStatusBadge from '../components/OrderStatusBadge'
+import PersonPicker from '../components/PersonPicker'
 import { useAuth } from '../context/AuthContext'
 import { getDashboard } from '../api/dashboard'
 import { formatMoney } from '../utils/money'
@@ -59,10 +60,13 @@ function Dashboard() {
   const [data, setData] = useState(null)
   const [error, setError] = useState('')
   const [reloadCount, setReloadCount] = useState(0)
+  // Whose numbers to ask for: '' is "my whole scope" (Phase 24). An employee never sees the
+  // picker, so for them this stays empty and the server answers with their own work.
+  const [person, setPerson] = useState('')
 
   useEffect(() => {
     let ignore = false // see AuthContext for why
-    getDashboard()
+    getDashboard({ person })
       .then((result) => {
         if (!ignore) setData(result)
       })
@@ -72,7 +76,7 @@ function Dashboard() {
     return () => {
       ignore = true
     }
-  }, [reloadCount])
+  }, [reloadCount, person])
 
   const retry = () => {
     setError('')
@@ -83,18 +87,22 @@ function Dashboard() {
     return <ListPlaceholder loadingText="Loading the dashboard…" error={error} onRetry={retry} what="dashboard" />
   }
 
-  const { scope, stats, monthly, lowStock, recentOrders, team } = data
+  const { scope, stats, monthly, lowStock, recentOrders, team, person: about } = data
   // Fall back to the shop's wording for a scope this version of the app doesn't know yet
   const words = scopeWords[scope] ?? scopeWords.shop
+  // Looking at ONE colleague (never at yourself — then the ordinary wording is already right):
+  // their name replaces every "your team" in the headings, because these are not your numbers.
+  const oneElse = about && about.id !== user.id ? about.name : null
+  const about3rd = (theirs, mine) => (oneElse ? `${oneElse}'s ${theirs}` : mine)
   const sameDays = 'vs same days last month'
 
   // The cards. Revenue arrives in cents → dollars for showing.
   // `accent: true` gives the first card the violet gradient + glow. Only one card in the row
   // may have it — that is what makes it mean "look here first".
   const cards = [
-    { id: 'revenue', label: words.cards.revenue, value: stats.revenueCents.value / 100, change: stats.revenueCents.change, format: 'currency', icon: '💰', period: sameDays, accent: true },
-    { id: 'orders', label: words.cards.orders, value: stats.orders.value, change: stats.orders.change, format: 'number', icon: '📦', period: sameDays },
-    { id: 'items', label: words.cards.items, value: stats.itemsSold.value, change: stats.itemsSold.change, format: 'number', icon: '🛒', period: sameDays },
+    { id: 'revenue', label: about3rd('sales', words.cards.revenue), value: stats.revenueCents.value / 100, change: stats.revenueCents.change, format: 'currency', icon: '💰', period: sameDays, accent: true },
+    { id: 'orders', label: about3rd('orders', words.cards.orders), value: stats.orders.value, change: stats.orders.change, format: 'number', icon: '📦', period: sameDays },
+    { id: 'items', label: about3rd('items sold', words.cards.items), value: stats.itemsSold.value, change: stats.itemsSold.change, format: 'number', icon: '🛒', period: sameDays },
   ]
 
   // The fourth card is whichever one the server sent — the admin gets the shop's staff count,
@@ -128,6 +136,13 @@ function Dashboard() {
         )}
       </p>
 
+      {/* Whose numbers? The picker shows itself only to somebody who has colleagues to pick
+          between (Phase 24) — and it is the server's own `GET /users` scope that decides that,
+          so this page never compares a role name. */}
+      <div className="dashboard-toolbar">
+        <PersonPicker value={person} onChange={setPerson} everyoneLabel={scope === 'shop' ? 'Whole shop' : 'Whole team'} />
+      </div>
+
       {/* The stat cards — .map() turns each object into a <StatCard> */}
       <section className="dashboard-stats">
         {cards.map(({ id, ...card }) => (
@@ -143,7 +158,7 @@ function Dashboard() {
               the same distance from its chart everywhere in the app. */}
           <div className="card-head">
             <div>
-              <h2 className="card-title">{words.itemsChart}</h2>
+              <h2 className="card-title">{about3rd('items sold', words.itemsChart)}</h2>
               <p className="card-subtitle">Per month, last 12 months</p>
             </div>
           </div>
@@ -153,7 +168,7 @@ function Dashboard() {
         <div className="card">
           <div className="card-head">
             <div>
-              <h2 className="card-title">{words.revenueChart}</h2>
+              <h2 className="card-title">{about3rd('sales', words.revenueChart)}</h2>
               <p className="card-subtitle">Per month (USD), last 12 months</p>
             </div>
           </div>
@@ -217,7 +232,7 @@ function Dashboard() {
       <section className="dashboard-lists">
         <div className="card">
           <div className="card-head dashboard-list-header">
-            <h2 className="card-title">{words.ordersCard}</h2>
+            <h2 className="card-title">{about3rd('latest orders', words.ordersCard)}</h2>
             {can('view_orders') && <Link to="/orders" className="dashboard-link">All orders →</Link>}
           </div>
           {recentOrders.length === 0 ? (

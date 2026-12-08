@@ -1,8 +1,11 @@
 import Order from '../models/Order.js'
 import Product, { runningLowFilter, DEFAULT_REORDER_LEVEL } from '../models/Product.js'
 import StockMovement from '../models/StockMovement.js'
+import Customer from '../models/Customer.js'
+import WeeklyReport from '../models/WeeklyReport.js'
 import User from '../models/User.js'
 import { hasPermission } from '../config/roles.js'
+import { scopedStaffIds } from '../utils/scope.js'
 
 // The notification bell (API.md, section 15).
 //
@@ -24,7 +27,8 @@ import { hasPermission } from '../config/roles.js'
 //
 // Everyone gets a bell (no permission of its own), but each KIND of item is gated by the
 // permission that would let you open the thing it points at, so a notification can never be
-// a link to a page the person is not allowed to see.
+// a link to a page the person is not allowed to see. (That is why being handed a customer is
+// behind `view_orders` even though the customer is yours: the Customers page it links to is.)
 
 const DAY_MS = 24 * 60 * 60 * 1000
 
@@ -139,6 +143,106 @@ async function lowStock(since) {
   })
 }
 
+// ----- "Someone gave me a customer" -----
+// The only kind that is about YOU rather than about the shop, and the one that proves the "no
+// notifications collection" rule can stretch: there is no event to read here, so it is worked
+// out from the two fields the record itself keeps (`assignedBy`, `assignedAt` — Phase 23).
+//
+// "Who handed this to me, and when" is a fact about the record, not a copy of one: hand the
+// customer on again and it is overwritten, which is exactly right, because the old hand-over
+// has stopped being true.
+async function assignedCustomers(me, since) {
+  const records = await Customer.find({
+    owner: me._id,
+    assignedAt: { $gte: since },
+    // Assigned it to yourself? You already know. (The same rule as your own orders.)
+    'assignedBy.id': { $ne: me._id },
+  })
+    .sort({ assignedAt: -1 })
+    .limit(PER_KIND)
+    .select('name email assignedBy assignedAt')
+
+  if (records.length === 0) return []
+
+  // Lead or customer? That is never stored (customersController.js explains why), so it is the
+  // same question asked here: has anybody with this email ever ordered? `distinct` answers for
+  // all ten at once, on the `customer.email` index, instead of ten separate counts.
+  const emails = records.map((record) => record.email)
+  const haveOrdered = new Set(await Order.distinct('customer.email', { 'customer.email': { $in: emails } }))
+
+  return records.map((record) => ({
+    // The time is part of the id, so being handed the same customer twice is two items — the
+    // second one really is news.
+    id: `customer-assigned-${record._id}-${record.assignedAt.getTime()}`,
+    kind: 'customer_assigned',
+    at: record.assignedAt,
+    customerId: String(record._id),
+    email: record.email,
+    name: record.name,
+    status: haveOrdered.has(record.email) ? 'customer' : 'lead',
+    actorName: record.assignedBy.name,
+  }))
+}
+
+// ----- "Somebody's week is waiting for me" (Phase 25) -----
+// A manager's half of the weekly report: the reports in their team that nobody has replied to
+// yet. Like `low_stock` this is a STATE rather than an event — what matters is what is still
+// unreviewed — and the submission time is used only to date the item, so it can be sorted
+// among the others and counted as read or unread.
+//
+// It needs `review_reports`, which is the permission for the page it links to: the rule the
+// whole bell follows is that an item can never be a link somewhere you may not go.
+async function reportsToReview(me, since) {
+  // Whose reports are mine to read? The same answer as everywhere else since Phase 24 —
+  // `ids` is null for an admin, meaning "the whole shop".
+  const { ids } = await scopedStaffIds(me)
+
+  const reports = await WeeklyReport.find({
+    createdAt: { $gte: since },
+    review: { $exists: false },
+    // Your own week isn't yours to review (the controller refuses it), so it isn't news either
+    'author.id': { $ne: me._id, ...(ids ? { $in: ids } : {}) },
+  })
+    .sort({ createdAt: -1 })
+    .limit(PER_KIND)
+    .select('week author createdAt')
+
+  return reports.map((report) => ({
+    id: `report-submitted-${report._id}`,
+    kind: 'report_submitted',
+    at: report.createdAt,
+    reportId: String(report._id),
+    week: report.week,
+    actorName: report.author.name,
+  }))
+}
+
+// ----- "My week has been read" -----
+// The other half, and the one that makes submitting a report feel like talking to somebody
+// rather than filing a form. Worked out from the review the record already holds — no event,
+// no second collection — and skipped when you reviewed it yourself, which can't happen
+// anyway (the controller refuses it) but costs one line to say out loud.
+async function reviewedReports(me, since) {
+  const reports = await WeeklyReport.find({
+    'author.id': me._id,
+    'review.at': { $gte: since },
+    'review.by.id': { $ne: me._id },
+  })
+    .sort({ 'review.at': -1 })
+    .limit(PER_KIND)
+    .select('week review')
+
+  return reports.map((report) => ({
+    id: `report-reviewed-${report._id}-${report.review.at.getTime()}`,
+    kind: 'report_reviewed',
+    at: report.review.at,
+    reportId: String(report._id),
+    week: report.week,
+    comment: report.review.comment,
+    actorName: report.review.by.name,
+  }))
+}
+
 // GET /api/notifications
 export async function getNotifications(req, res) {
   const me = req.user
@@ -150,10 +254,16 @@ export async function getNotifications(req, res) {
   // lives here rather than in the reader's head, so a future role with fewer permissions is
   // handled by itself.
   const jobs = []
-  if (hasPermission(me.role, 'view_orders')) jobs.push(placedOrders(me, since), bookedReturns(me, since))
+  if (hasPermission(me.role, 'view_orders')) {
+    jobs.push(placedOrders(me, since), bookedReturns(me, since), assignedCustomers(me, since))
+  }
   if (hasPermission(me.role, 'view_products')) jobs.push(lowStock(since))
+  // Your own week being read needs no permission: it is your own report (Phase 25). Replying to
+  // somebody else's is what `review_reports` is for.
+  jobs.push(reviewedReports(me, since))
+  if (hasPermission(me.role, 'review_reports')) jobs.push(reportsToReview(me, since))
 
-  // Promise.all runs them at the same time instead of one after another: three questions in
+  // Promise.all runs them at the same time instead of one after another: six questions in
   // the time of the slowest one.
   const groups = await Promise.all(jobs)
 

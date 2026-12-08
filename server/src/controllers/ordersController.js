@@ -7,6 +7,7 @@ import { getSettings } from '../models/Setting.js'
 import { hasPermission } from '../config/roles.js'
 import { paginate, containsText, dateRangeFilter } from '../utils/pagination.js'
 import { findByIdOr404 } from '../utils/findByIdOr404.js'
+import { scopedBusiness } from '../utils/scope.js'
 import { HttpError } from '../utils/HttpError.js'
 import { logActivity, startingValues, changedFields } from '../utils/activity.js'
 import { recordStockMovements } from '../utils/stockMovements.js'
@@ -15,6 +16,28 @@ import { recordStockMovements } from '../utils/stockMovements.js'
 
 // "Who did it", stored inside the order
 const personFrom = (user) => ({ id: user._id, name: user.name })
+
+// ----- WHOSE ORDERS AM I ALLOWED TO TOUCH? (Phase 24) -----
+// One order, or a 404 — and a 404 with the SAME message for an order that exists but isn't in
+// my scope, exactly as a customer record out of scope answers (rules/customerRules.js). A 403
+// would confirm the order number exists, which is something another team's employee shouldn't
+// be able to find out.
+//
+// `scopedBusiness` is the wider of the two scope questions (utils/scope.js): an order is mine
+// when I took it OR when it belongs to a customer I look after. Everything that reaches one
+// order by its id comes through here — reading it, editing the paperwork, moving its status,
+// taking a return — because "I can't see it but I can cancel it" would be a strange shop.
+async function findOrderInScope(user, id) {
+  const order = await findByIdOr404(Order, id, 'Order')
+  const { filter } = await scopedBusiness(user)
+
+  // An admin's filter is {} — nothing to check. For everybody else, ask the database whether
+  // THIS order is one of theirs, rather than rebuilding the rule here in JavaScript.
+  if (Object.keys(filter).length > 0 && !(await Order.exists({ _id: order._id, ...filter }))) {
+    throw new HttpError(404, 'Order not found')
+  }
+  return order
+}
 
 // ----- The money on an order (API.md, section 8) -----
 // Worked out in one place, so an order's four numbers always fit together:
@@ -64,22 +87,34 @@ export async function listOrders(req, res) {
 
   const filter = {}
   if (returned === 'true') filter.returnedCount = { $gt: 0 } // orders something came back from
-  if (search) {
-    const text = containsText(search)
-    filter.$or = [{ orderNumber: text }, { 'customer.name': text }, { 'customer.email': text }]
-  }
   // An EXACT match, not "contains": "ann@example.com" must not also bring Joann's orders
   if (customerEmail) filter['customer.email'] = customerEmail
   if (status) filter.status = status
   // Dates arrive as "2026-10-14" (see dateRangeFilter for how `to` includes the whole day)
   if (from || to) filter.createdAt = dateRangeFilter(from, to)
 
-  res.json(await paginate(Order, filter, { page, limit, sort, order }))
+  // WHOSE ORDERS (Phase 24). The scope is a filter the DATABASE applies, not a check done
+  // afterwards — so no search term and no page size can reach past it.
+  const { scope, filter: scopeFilter } = await scopedBusiness(req.user)
+
+  // Both the search and the scope want an `$or`, and one object can only have one key of that
+  // name — the second would silently replace the first, which here would mean a search that
+  // ignored the scope. `$and` is how you say "both of these, each with its own $or".
+  const and = []
+  if (search) {
+    const text = containsText(search)
+    and.push({ $or: [{ orderNumber: text }, { 'customer.name': text }, { 'customer.email': text }] })
+  }
+  if (Object.keys(scopeFilter).length > 0) and.push(scopeFilter)
+  if (and.length > 0) filter.$and = and
+
+  // `scope` is sent so the page can say whose orders these are ('own' | 'team' | 'shop')
+  res.json({ ...(await paginate(Order, filter, { page, limit, sort, order })), scope })
 }
 
 // GET /api/orders/:id
 export async function getOrder(req, res) {
-  res.json({ order: await findByIdOr404(Order, req.params.id, 'Order') })
+  res.json({ order: await findOrderInScope(req.user, req.params.id) })
 }
 
 // POST /api/orders — { customer, items, shippingAddress?, paymentMethod?, notes?, discountCode? }
@@ -195,7 +230,7 @@ const EDITABLE_FIELDS = ['paymentMethod', 'trackingNumber', 'carrier', 'notes']
 // those are the receipt, and a receipt isn't rewritten (API.md, section 8).
 export async function updateOrder(req, res) {
   const body = req.valid.body
-  const order = await findByIdOr404(Order, req.params.id, 'Order')
+  const order = await findOrderInScope(req.user, req.params.id)
 
   // A cancelled order is finished: there's nothing to pack or send any more. A NOTE is still
   // allowed, because "customer changed their mind" is exactly what a colleague wants to read.
@@ -224,7 +259,7 @@ export async function updateOrder(req, res) {
 // PATCH /api/orders/:id/status — { status }
 export async function updateOrderStatus(req, res) {
   const { status } = req.valid.body
-  const order = await findByIdOr404(Order, req.params.id, 'Order')
+  const order = await findOrderInScope(req.user, req.params.id)
 
   // Moving an order forward needs update_orders (checked by the route);
   // cancelling needs cancel_orders on top of that
@@ -282,7 +317,7 @@ export async function updateOrderStatus(req, res) {
 // an order can have several: two items back today, one more next week.
 export async function createReturn(req, res) {
   const { items, reason, note = '', restock } = req.valid.body
-  const order = await findByIdOr404(Order, req.params.id, 'Order')
+  const order = await findOrderInScope(req.user, req.params.id)
 
   if (order.status !== 'delivered') {
     throw new HttpError(409, `Only delivered orders can be returned — this one is ${order.status}`)

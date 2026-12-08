@@ -7,6 +7,8 @@ import User from '../src/models/User.js'
 import Product from '../src/models/Product.js'
 import Order from '../src/models/Order.js'
 import Customer from '../src/models/Customer.js'
+import Integration from '../src/models/Integration.js'
+import IntegrationEvent from '../src/models/IntegrationEvent.js'
 import { hashPassword } from '../src/utils/passwords.js'
 
 // Shared tools for the test files.
@@ -20,8 +22,16 @@ export async function openTestDB() {
   if (!mongoose.connection.name.includes('test')) {
     throw new Error(`Refusing to run tests against "${mongoose.connection.name}" — its name must contain "test"`)
   }
-  // Make sure the unique indexes (user email, SKU, order number, customer email) exist
-  await Promise.all([User.init(), Product.init(), Order.init(), Customer.init()])
+  // Make sure the unique indexes exist (user email, SKU, order number, customer email,
+  // integration name, and the partial one that makes a webhook retry harmless)
+  await Promise.all([
+    User.init(),
+    Product.init(),
+    Order.init(),
+    Customer.init(),
+    Integration.init(),
+    IntegrationEvent.init(),
+  ])
 }
 
 // Empty every collection (but keep the indexes, like "unique email")

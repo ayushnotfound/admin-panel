@@ -8,12 +8,14 @@ import Counter from '../models/Counter.js'
 import Activity from '../models/Activity.js'
 import StockMovement, { ADJUST_REASONS } from '../models/StockMovement.js'
 import Setting from '../models/Setting.js'
-import Customer from '../models/Customer.js'
+import Customer, { LEAD_STAGES } from '../models/Customer.js'
 import Discount, { discountAmountCents } from '../models/Discount.js'
+import WeeklyReport from '../models/WeeklyReport.js'
 import Conversation from '../models/Conversation.js'
 import Message from '../models/Message.js'
 import { hashPassword, generateTemporaryPassword } from '../utils/passwords.js'
 import { stockAdjustedChanges } from '../utils/stockMovements.js'
+import { weekKey } from '../utils/weeks.js'
 import {
   starterAccounts,
   extraStaff,
@@ -83,6 +85,8 @@ await Promise.all([
   Setting.deleteMany({}),
   Customer.deleteMany({}),
   Discount.deleteMany({}),
+  // Submitted weekly reports (Phase 25) point at their author by id, like the chat below
+  WeeklyReport.deleteMany({}),
   // The chat goes too. Its conversations and messages point at users by id, and this script
   // is about to delete every user and make new ones — leaving them behind would mean a
   // conversation list full of chats with people who no longer exist.
@@ -201,7 +205,7 @@ const shelf = new Map(productDocs.map((product, index) => [product, { full: prod
 // ===== 3. Customers =====
 // A fixed group of people who shop here. Picking from a group (instead of a brand-new name for
 // every order) means people come back, so the Customers page has regulars with many orders.
-const CUSTOMER_COUNT = 120
+const CUSTOMER_COUNT = 320
 const customers = []
 const usedNames = new Set()
 while (customers.length < CUSTOMER_COUNT) {
@@ -225,8 +229,8 @@ while (customers.length < CUSTOMER_COUNT) {
     },
   })
 }
-// The first 15 are regulars: almost a third of all orders come from them
-const regulars = customers.slice(0, 15)
+// The first 25 are regulars: almost a third of all orders come from them
+const regulars = customers.slice(0, 25)
 const pickCustomer = () => (random() < 0.3 ? pick(regulars) : pick(customers))
 
 // ===== 4. A year of the shop, replayed in date order =====
@@ -241,15 +245,18 @@ function lifeCycle(createdAt) {
   const roll = random()
   const steps = ['pending']
 
+  // The windows are wide enough that a day's worth of orders is never the only thing left in
+  // flight: with ~7 orders a day there are always a few of every unfinished status to click on,
+  // which is the point of seeded data you test with.
   if (roll < 0.06 && ageDays > 1) {
     steps.push('cancelled') // about 6% get cancelled
-  } else if (ageDays > 12) {
+  } else if (ageDays > 14) {
     steps.push('paid', 'shipped', 'delivered')
-  } else if (ageDays > 5) {
-    steps.push('paid', 'shipped', ...(roll < 0.5 ? ['delivered'] : []))
-  } else if (ageDays > 1) {
-    steps.push('paid', ...(roll < 0.5 ? ['shipped'] : []))
-  } else if (roll < 0.4) {
+  } else if (ageDays > 7) {
+    steps.push('paid', 'shipped', ...(roll < 0.4 ? ['delivered'] : []))
+  } else if (ageDays > 2) {
+    steps.push('paid', ...(roll < 0.6 ? ['shipped'] : []))
+  } else if (roll < 0.5) {
     steps.push('paid')
   }
 
@@ -337,13 +344,17 @@ for (const product of productDocs) {
 }
 
 // --- Orders ---
-// When they happened. The shop grows: ~25 orders a month a year ago, ~70 now (this month: only the
-// days so far). Sorted oldest first, because the year is replayed in order.
+// When they happened. The shop grows: ~75 orders a month a year ago, ~210 now (this month: only the
+// days so far), so about 1,700 in all. Sorted oldest first, because the year is replayed in order.
+//
+// Why so many? This is the data you click around in: a few hundred orders leaves every list one page
+// long, every chart nearly flat and most customers with one order each. The shelves in data.js are
+// sized for this rate, so products restock instead of sitting empty.
 const orderTimes = []
 for (let monthsBack = 11; monthsBack >= 0; monthsBack--) {
   const start = new Date(new Date(now).getFullYear(), new Date(now).getMonth() - monthsBack, 1).getTime()
   const end = Math.min(new Date(new Date(now).getFullYear(), new Date(now).getMonth() - monthsBack + 1, 1).getTime(), now)
-  const fullMonth = 25 + (11 - monthsBack) * 4 + randomInt(-4, 6)
+  const fullMonth = 75 + (11 - monthsBack) * 12 + randomInt(-10, 16)
   const count = Math.round(fullMonth * ((end - start) / (30 * DAY)))
   for (let n = 0; n < count; n++) orderTimes.push(start + random() * (end - start))
 }
@@ -530,13 +541,30 @@ shoppers.forEach((shopper, index) => {
     notes: random() < 0.4 ? pick(customerNotes) : '',
     // Written down a day or two after they first bought something, by whoever served them
     createdBy: { id: firstOrder.by.id, name: firstOrder.by.name },
+    // ...and looked after by that same person (Phase 23). `owner` is a LINK to the user, not a
+    // copy of their name like `createdBy` — the model explains why one of each sits here.
+    owner: firstOrder.by.id,
     createdAt: new Date(firstOrder.createdAt.getTime() + randomInt(1, 2) * DAY + randomInt(1, 7) * HOUR),
   })
 })
 
 // ...and the leads: a record and nothing else, because they haven't bought anything yet.
 // They are what the Customers page calls a lead — `orderCount` of zero, worked out, never stored.
-for (const [name, email, phone, company, source, note, days] of leads) {
+leads.forEach(([name, email, phone, company, source, note, days], index) => {
+  // Every stage gets used, in a fixed order, so the Customers page has something in each one
+  // of its filters. `won` is NOT among them — a lead is won by ordering something (Phase 23),
+  // and these are exactly the people who haven't.
+  const stage = LEAD_STAGES[index % LEAD_STAGES.length]
+  const createdAt = daysAgo(days)
+
+  // Every third lead was written down by a MANAGER and handed to somebody on their team. That
+  // is what sharing work out looks like, and it gives that employee's notification bell
+  // something to say: "Max assigned you a lead: Priya Shah".
+  const handedOver = index % 3 === 0
+  const author = handedOver ? managers[index % managers.length] : pick(staff)
+  const team = employees.filter((employee) => String(employee.manager) === String(author._id))
+  const owner = handedOver && team.length > 0 ? team[index % team.length] : author
+
   customerDocs.push({
     name,
     email,
@@ -544,11 +572,21 @@ for (const [name, email, phone, company, source, note, days] of leads) {
     company,
     address: {}, // we don't know where to send anything yet
     source,
+    stage,
     notes: note,
-    createdBy: person(pick(staff)),
-    createdAt: daysAgo(days),
+    owner: owner._id,
+    // Handed on AFTER it was written down, and recently enough to still be in the bell's
+    // 14-day window for at least one of them.
+    ...(owner === author
+      ? {}
+      : {
+          assignedBy: person(author),
+          assignedAt: daysAgo(randomInt(1, Math.max(1, Math.min(9, days)))),
+        }),
+    createdBy: person(author),
+    createdAt,
   })
-}
+})
 const customerRecords = await Customer.insertMany(customerDocs)
 
 // ===== 5. Activity log =====
@@ -657,6 +695,39 @@ for (const record of customerRecords) {
   })
 }
 
+// ...the leads somebody handed on, and the leads that moved along (Phase 23)
+const nameOf = new Map(users.map((user) => [String(user._id), user.name]))
+for (const record of customerRecords) {
+  if (record.assignedAt) {
+    activityDocs.push({
+      area: 'customers',
+      action: 'customer.assigned',
+      actor: copyOf(record.assignedBy),
+      target: { id: record._id, label: record.name },
+      // The two NAMES, not ids: the log is meant to read as sentences (API.md, section 11)
+      changes: [{ field: 'owner', from: record.assignedBy.name, to: nameOf.get(String(record.owner)) }],
+      createdAt: record.assignedAt,
+    })
+  }
+
+  // A stage that isn't the one a record starts at means somebody moved it. Only leads have a
+  // stage that shows: anybody with an order reads as `won`, worked out rather than stored.
+  if (record.stage !== 'new') {
+    activityDocs.push({
+      area: 'customers',
+      action: 'customer.stage_changed',
+      // `assignedBy` is a nested object, so on a record nobody handed over it is {} rather
+      // than missing — which `??` would happily accept and leave without an id.
+      actor: copyOf(record.assignedBy?.id ? record.assignedBy : record.createdBy),
+      target: { id: record._id, label: record.name },
+      changes: [{ field: 'stage', from: 'new', to: record.stage }],
+      // A day or two after it was written down — but never in the future, which a lead written
+      // down yesterday would otherwise be.
+      createdAt: new Date(Math.min(Date.now() - HOUR, record.createdAt.getTime() + randomInt(1, 3) * DAY)),
+    })
+  }
+}
+
 // Every return
 for (const order of orders) {
   let refundedSoFar = 0
@@ -692,6 +763,54 @@ for (const user of users.filter((u) => u.lastLoginAt)) {
 
 await Activity.insertMany(activityDocs)
 
+// ===== Weekly reports: last week, written up (Phase 25) =====
+// The NUMBERS of a week are never stored (they are worked out from the orders above), so the
+// only thing to seed is the WORDS — otherwise the page would look like a feature nobody uses.
+// Last week rather than this one, so the current week is still yours to write up, and every
+// employee's is reviewed except one, so a manager's bell has something waiting in it.
+const lastWeekKey = weekKey(new Date(Date.now() - 7 * 24 * 60 * 60 * 1000))
+const weeklyHighlights = [
+  'Sold two Mini PCs and the big monitor — the window display is pulling people in.',
+  'Quiet start, busy Saturday. Three customers asked about the standing desk we don’t stock.',
+  'Cleared the returns pile and called every lead from the week before.',
+]
+const weeklyChallenges = [
+  'The card machine dropped out twice on Thursday.',
+  'Two deliveries arrived late, so the shelf was empty all Friday afternoon.',
+  '',
+]
+const weeklyNext = [
+  'Chase the delayed delivery and put the headphones on the end cap.',
+  'Call the two interested leads back.',
+  'Count the accessories shelf — the numbers look off.',
+]
+
+const weeklyReportDocs = employees.map((employee, index) => {
+  const manager = managers.find((person) => String(person._id) === String(employee.manager))
+  // Every third one is still waiting for a reply, so the bell has something to say
+  const reviewed = index % 3 !== 0
+  const submittedAt = new Date(Date.now() - (5 + (index % 3)) * 24 * 60 * 60 * 1000)
+  return {
+    week: lastWeekKey,
+    author: person(employee),
+    highlights: weeklyHighlights[index % weeklyHighlights.length],
+    challenges: weeklyChallenges[index % weeklyChallenges.length],
+    nextWeek: weeklyNext[index % weeklyNext.length],
+    ...(reviewed && manager
+      ? {
+          review: {
+            by: person(manager),
+            comment: pick(['Good week — thanks.', 'Noted about the deliveries, I’ll chase the supplier.', 'Nice one. Keep going.']),
+            at: new Date(submittedAt.getTime() + 2 * 24 * 60 * 60 * 1000),
+          },
+        }
+      : {}),
+    createdAt: submittedAt,
+    updatedAt: submittedAt,
+  }
+})
+await WeeklyReport.insertMany(weeklyReportDocs)
+
 // ===== Done =====
 const customersWhoOrdered = new Set(orderDocs.map((order) => order.customer.email).filter(Boolean)).size
 const returnCount = orderDocs.filter((order) => order.returns.length > 0).length
@@ -701,7 +820,10 @@ console.log(
     `(from ${customersWhoOrdered} customers with an email, plus walk-ins), ` +
     `${movementDocs.length} stock movements, ${returnCount} returns, ` +
     `${discountDocs.length} discount codes (used on ${discountedOrders} orders), ` +
-    `${customerRecords.length} customer records (${leads.length} of them leads with no orders yet) ` +
+    `${customerRecords.length} customer records (${leads.length} of them leads with no orders yet, ` +
+    `${customerRecords.filter((record) => record.assignedAt).length} handed to somebody by their manager) ` +
+    `${weeklyReportDocs.length} weekly reports for ${lastWeekKey} ` +
+    `(${weeklyReportDocs.filter((report) => report.review).length} of them reviewed) ` +
     `and ${activityDocs.length} activity log entries.`,
 )
 console.log(

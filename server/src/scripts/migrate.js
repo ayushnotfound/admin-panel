@@ -3,6 +3,7 @@ import { env } from '../config/env.js'
 import { connectDB, disconnectDB } from '../config/db.js'
 import { removeViewers } from './migrations/removeViewers.js'
 import { assignManagers } from './migrations/assignManagers.js'
+import { assignCustomerOwners } from './migrations/assignCustomerOwners.js'
 
 // One-off data fixes, run by hand:
 //
@@ -20,6 +21,7 @@ import { assignManagers } from './migrations/assignManagers.js'
 const migrations = {
   'remove-viewers': removeViewers, // Phase 18
   'assign-managers': assignManagers, // Phase 19
+  'assign-customer-owners': assignCustomerOwners, // Phase 23
 }
 
 const [name] = process.argv.slice(2)

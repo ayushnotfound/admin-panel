@@ -19,6 +19,7 @@ import notificationsRoutes from './routes/notifications.js'
 import chatRoutes from './routes/chat.js'
 import settingsRoutes from './routes/settings.js'
 import reportsRoutes from './routes/reports.js'
+import weeklyReportsRoutes from './routes/weeklyReports.js'
 import discountsRoutes from './routes/discounts.js'
 
 // Builds the Express app — but does NOT start listening (server.js does that).
@@ -66,6 +67,8 @@ app.use('/api/notifications', notificationsRoutes)
 app.use('/api/chat', chatRoutes)
 app.use('/api/settings', settingsRoutes)
 app.use('/api/reports', reportsRoutes)
+// The WORDS of a weekly report (Phase 25). The numbers are under /api/reports above.
+app.use('/api/weekly-reports', weeklyReportsRoutes)
 app.use('/api/discounts', discountsRoutes)
 
 // ----- The React app (production only) -----

@@ -39,14 +39,20 @@ export const PERMISSIONS = {
   update_orders: 'Update order status',
   cancel_orders: 'Cancel orders',
   manage_returns: 'Take returns & refund',
-  manage_customers: 'Add & edit customer records',
+  manage_own_customers: 'Add & edit customer records (yours)',
+  assign_customers: 'Hand a customer or lead to somebody',
   manage_discounts: 'Create & edit discount codes',
+  review_reports: "Review a colleague's weekly report",
   export_data: 'Download CSV exports',
   view_users: 'View users',
   manage_users: 'Add, edit & deactivate users',
   delete_users: 'Delete users',
   view_activity: 'View activity log',
   create_chat_groups: 'Create group chats',
+  // Connecting an outside website means handing another company a URL and a key that write
+  // into our database. That is plumbing, like Settings, so it stops at ADMIN: a manager runs
+  // a team, they don't decide which companies may post leads at the shop. (API.md, section 18.)
+  manage_integrations: 'Connect external websites & apps',
   manage_settings: 'Open settings',
 }
 
@@ -57,18 +63,28 @@ export const PERMISSIONS = {
 // can log in can take an order and move it along. adjust_stock sits here too — in a real
 // shop, the people unpacking deliveries and counting shelves are the employees. Prices and
 // archiving (manage_products) stay with managers.
-// manage_customers is here for the same reason as adjust_stock: the person at the counter is
-// the one who hears "my new number is...", and who writes down the details of somebody who
+// manage_own_customers is here for the same reason as adjust_stock: the person at the counter
+// is the one who hears "my new number is...", and who writes down the details of somebody who
 // hasn't bought anything yet. SEEING customers isn't in any of these lists, because the
 // Customers page has no permission of its own — it uses view_orders (API.md, section 10).
-const employee = ['view_reports', 'view_products', 'view_orders', 'create_orders', 'update_orders', 'adjust_stock', 'manage_customers']
+//
+// Note the word OWN in it (Phase 23). The permission says you may change customer records; your
+// SCOPE says which ones — your own, your team's, or the whole shop. That is the same split as
+// manage_users, which is bounded by ensureCanManage rather than by a second permission.
+const employee = ['view_reports', 'view_products', 'view_orders', 'create_orders', 'update_orders', 'adjust_stock', 'manage_own_customers']
+// Handing a customer to somebody else is organising the shop's work rather than doing it, so it
+// stops at manager — the same step up as "a manager may edit their own employees, but only an
+// admin may move one to another team".
 // Taking a return means paying money back, so it stops at manager — the same level as cancelling
 // A CSV holds hundreds of customers' details in one file that leaves the building, so
 // downloading one stops at manager — even though everyone can SEE the same numbers on screen.
 // Chat itself needs no permission — everybody with an account can be messaged, or a shop
 // has a broken phone. STARTING A GROUP is the part that stops at manager: a group is a thing
 // with members and a name that somebody has to look after.
-const manager = [...employee, 'manage_products', 'cancel_orders', 'manage_returns', 'manage_discounts', 'export_data', 'view_users', 'manage_users', 'create_chat_groups']
+// Writing your OWN weekly report needs no permission of its own (it comes with view_reports,
+// which every role has) — reading a colleague's week and replying to it is the step up, so
+// review_reports stops at manager. The same split as manage_own_customers / assign_customers.
+const manager = [...employee, 'manage_products', 'cancel_orders', 'manage_returns', 'manage_discounts', 'assign_customers', 'review_reports', 'export_data', 'view_users', 'manage_users', 'create_chat_groups']
 const admin = Object.keys(PERMISSIONS) // everything
 
 // No `viewer` key on purpose: permissionsFor falls back to [], so a legacy account can do

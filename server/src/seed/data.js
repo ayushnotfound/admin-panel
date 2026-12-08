@@ -51,35 +51,90 @@ export const extraStaff = [
 // The catalogue: [name, sku, category, price in cents, starting stock, reorder level, active?]
 // The starting stock is also a "full shelf": when a product runs low (stock <= reorder level), the shop
 // orders enough to fill it back up. The stock you see after seeding is what's left after a year of
-// orders, deliveries, breakages and shelf counts (seed.js replays it). Two products are archived.
+// orders, deliveries, breakages and shelf counts (seed.js replays it). Three products are archived.
+//
+// The shelves are sized for the order volume below (~200 orders a month by now): a cheap accessory
+// that sells 50 a month needs a shelf of 150 and a reorder level of 40, or it would spend half the
+// year out of stock and quietly drop out of every report. Two SKUs are kept empty on purpose —
+// see `lateDeliveries`.
 export const products = [
-  ['Wireless Mouse', 'WM-100', 'Accessories', 2499, 60, 15, true],
-  ['Mechanical Keyboard', 'KB-200', 'Accessories', 8999, 30, 8, true],
-  ['USB-C Hub (7-in-1)', 'HUB-7', 'Accessories', 3999, 40, 10, true],
-  ['Aluminium Laptop Stand', 'LS-01', 'Accessories', 3450, 25, 6, true],
-  ['Mouse Pad XL', 'MP-XL', 'Accessories', 1499, 80, 20, true],
-  ['HD Webcam 1080p', 'CAM-1080', 'Accessories', 5900, 25, 6, true],
-  ['Noise-Cancelling Headphones', 'HP-NC1', 'Audio', 19900, 20, 5, true],
-  ['Bluetooth Speaker', 'SPK-BT2', 'Audio', 4999, 30, 8, true],
-  ['Wired Earbuds', 'EB-W1', 'Audio', 1299, 100, 25, true],
-  ['USB Microphone', 'MIC-USB', 'Audio', 7900, 20, 5, true],
-  ['14" Laptop', 'LT-14', 'Computers', 89900, 12, 3, true],
-  ['27" Monitor', 'MON-27', 'Computers', 27999, 15, 4, true],
-  ['Mini PC', 'PC-MINI', 'Computers', 44900, 10, 3, true],
-  ['10" Tablet', 'TAB-10', 'Computers', 32900, 15, 4, true],
-  ['1 TB SSD', 'SSD-1TB', 'Storage', 7999, 40, 10, true],
-  ['64 GB USB Drive', 'USB-64', 'Storage', 999, 120, 30, true],
-  ['2 TB External Hard Drive', 'HDD-2TB', 'Storage', 6999, 30, 8, true],
-  ['microSD Card 128 GB', 'SD-128', 'Storage', 1999, 80, 20, true],
-  ['Wi-Fi 6 Router', 'RT-AX', 'Networking', 12900, 20, 5, true],
-  ['Ethernet Cable 3 m', 'CBL-ETH3', 'Networking', 799, 150, 40, true],
-  ['Mesh Wi-Fi Kit (3 pack)', 'MESH-3', 'Networking', 24900, 10, 3, true],
-  ['LED Desk Lamp', 'LMP-LED', 'Office', 2999, 40, 10, true],
-  ['Ergonomic Office Chair', 'CHR-ERGO', 'Office', 34900, 10, 3, true],
-  ['Notebook Pack (5)', 'NB-PACK', 'Office', 1150, 100, 25, true],
-  ['Whiteboard 90 cm', 'WB-90', 'Office', 6400, 15, 4, true],
+  // ----- Accessories: the things people add to a basket at the till -----
+  ['Wireless Mouse', 'WM-100', 'Accessories', 2499, 150, 40, true],
+  ['Mechanical Keyboard', 'KB-200', 'Accessories', 8999, 80, 20, true],
+  ['USB-C Hub (7-in-1)', 'HUB-7', 'Accessories', 3999, 100, 25, true],
+  ['Aluminium Laptop Stand', 'LS-01', 'Accessories', 3450, 60, 15, true],
+  ['Mouse Pad XL', 'MP-XL', 'Accessories', 1499, 200, 50, true],
+  ['HD Webcam 1080p', 'CAM-1080', 'Accessories', 5900, 60, 15, true],
+  ['Wireless Keyboard & Mouse Set', 'KM-SET', 'Accessories', 4999, 70, 18, true],
+  ['Laptop Sleeve 14"', 'SLV-14', 'Accessories', 1999, 90, 25, true],
+  ['USB-C Docking Station', 'DOCK-PRO', 'Accessories', 13900, 35, 8, true],
+  ['Adjustable Phone Stand', 'PH-STD', 'Accessories', 1299, 150, 40, true],
+  ['Screen Cleaning Kit', 'CLN-KIT', 'Accessories', 899, 180, 45, true],
+  ['Gel Wrist Rest', 'WR-GEL', 'Accessories', 1199, 120, 30, true],
+
+  // ----- Audio -----
+  ['Noise-Cancelling Headphones', 'HP-NC1', 'Audio', 19900, 50, 12, true],
+  ['Bluetooth Speaker', 'SPK-BT2', 'Audio', 4999, 80, 20, true],
+  ['Wired Earbuds', 'EB-W1', 'Audio', 1299, 250, 60, true],
+  ['USB Microphone', 'MIC-USB', 'Audio', 7900, 50, 12, true],
+  ['True Wireless Earbuds', 'EB-TW2', 'Audio', 8900, 70, 18, true],
+  ['Waterproof Portable Speaker', 'SPK-WP', 'Audio', 6500, 45, 12, true],
+  ['Studio Headphones', 'HP-ST3', 'Audio', 11900, 30, 8, true],
+  ['Microphone Boom Arm', 'MIC-ARM', 'Audio', 3200, 50, 12, true],
+
+  // ----- Computers: few sold, but they carry the revenue -----
+  ['14" Laptop', 'LT-14', 'Computers', 89900, 30, 8, true],
+  ['16" Laptop (Pro)', 'LT-16', 'Computers', 129900, 18, 5, true],
+  ['Chromebook 11"', 'CB-11', 'Computers', 24900, 25, 6, true],
+  ['27" Monitor', 'MON-27', 'Computers', 27999, 40, 10, true],
+  ['24" Monitor', 'MON-24', 'Computers', 17900, 45, 12, true],
+  ['Ultrawide 34" Monitor', 'MON-34', 'Computers', 59900, 15, 4, true],
+  ['Mini PC', 'PC-MINI', 'Computers', 44900, 25, 6, true],
+  ['Mini PC (16 GB)', 'PC-MINI16', 'Computers', 59900, 15, 4, true],
+  ['10" Tablet', 'TAB-10', 'Computers', 32900, 35, 9, true],
+  ['Graphics Tablet (medium)', 'GT-MED', 'Computers', 14900, 25, 6, true],
+
+  // ----- Storage -----
+  ['1 TB SSD', 'SSD-1TB', 'Storage', 7999, 100, 25, true],
+  ['2 TB NVMe SSD', 'SSD-2TB', 'Storage', 14900, 50, 12, true],
+  ['64 GB USB Drive', 'USB-64', 'Storage', 999, 300, 75, true],
+  ['256 GB USB Drive', 'USB-256', 'Storage', 2999, 150, 40, true],
+  ['2 TB External Hard Drive', 'HDD-2TB', 'Storage', 6999, 80, 20, true],
+  ['4 TB External Hard Drive', 'HDD-4TB', 'Storage', 11900, 40, 10, true],
+  ['microSD Card 128 GB', 'SD-128', 'Storage', 1999, 200, 50, true],
+  ['microSD Card 512 GB', 'SD-512', 'Storage', 5900, 90, 25, true],
+  ['NAS Enclosure (2 bay)', 'NAS-2', 'Storage', 24900, 12, 3, true],
+
+  // ----- Networking -----
+  ['Wi-Fi 6 Router', 'RT-AX', 'Networking', 12900, 45, 12, true],
+  ['Mesh Wi-Fi Kit (3 pack)', 'MESH-3', 'Networking', 24900, 25, 6, true],
+  ['8-Port Gigabit Switch', 'SW-8', 'Networking', 3900, 60, 15, true],
+  ['Powerline Adapter Kit', 'PLC-2', 'Networking', 5900, 40, 10, true],
+  ['USB Wi-Fi Adapter', 'WIFI-USB', 'Networking', 1899, 120, 30, true],
+  ['Ethernet Cable 3 m', 'CBL-ETH3', 'Networking', 799, 400, 100, true],
+  ['Ethernet Cable 10 m', 'CBL-ETH10', 'Networking', 1399, 200, 50, true],
+
+  // ----- Office -----
+  ['LED Desk Lamp', 'LMP-LED', 'Office', 2999, 90, 25, true],
+  ['Ergonomic Office Chair', 'CHR-ERGO', 'Office', 34900, 25, 6, true],
+  ['Standing Desk Converter', 'SDC-01', 'Office', 18900, 15, 4, true],
+  ['Single Monitor Arm', 'ARM-1', 'Office', 7900, 45, 12, true],
+  ['Felt Desk Mat', 'MAT-FELT', 'Office', 2499, 120, 30, true],
+  ['Notebook Pack (5)', 'NB-PACK', 'Office', 1150, 250, 60, true],
+  ['Whiteboard 90 cm', 'WB-90', 'Office', 6400, 35, 9, true],
+  ['Paper Shredder', 'SHR-P4', 'Office', 8900, 20, 5, true],
+  ['Label Printer', 'LBL-PRN', 'Office', 9900, 25, 6, true],
+
+  // ----- Power: the aisle by the door -----
+  ['65 W USB-C Charger', 'CHG-65', 'Power', 2999, 150, 40, true],
+  ['Universal Laptop Charger 90 W', 'CHG-90U', 'Power', 3900, 60, 15, true],
+  ['Power Bank 20 000 mAh', 'PWR-20K', 'Power', 4500, 90, 25, true],
+  ['Surge-Protected Power Strip (6)', 'PS-6', 'Power', 2200, 120, 30, true],
+
+  // ----- Archived: still on old orders, never sold again -----
   ['Old Wired Mouse', 'WM-OLD', 'Accessories', 999, 20, 5, false],
   ['3G USB Dongle', 'NET-3G', 'Networking', 2900, 15, 5, false],
+  ['External DVD Writer', 'DVD-EXT', 'Computers', 3400, 10, 3, false],
 ]
 
 // Who delivers each category (the note on a "received" stock movement: "Delivery from TechSupply")
@@ -90,11 +145,12 @@ export const suppliers = {
   Storage: 'DataVault',
   Networking: 'NetLink',
   Office: 'OfficePro',
+  Power: 'VoltLine',
 }
 
 // Suppliers that are late: no delivery of this product has arrived for this many days, so it
 // runs out of stock (and the Dashboard's "Running low" has something to show). SKU → days.
-export const lateDeliveries = { 'PC-MINI': 30 }
+export const lateDeliveries = { 'PC-MINI': 90, 'MON-34': 60 }
 
 // The shop's own details, printed on invoices (models/Setting.js)
 export const storeSettings = {
@@ -161,10 +217,12 @@ export const orderNotes = [
 export const firstNames = [
   'James', 'Sarah', 'Michael', 'Laura', 'David', 'Anna', 'Robert', 'Julia', 'Daniel', 'Emily', 'Thomas', 'Hannah',
   'Carlos', 'Fatima', 'Kenji', 'Amara', 'Ivan', 'Leila', 'Omar', 'Sophie', 'Ravi', 'Elena', 'Tom', 'Nora',
+  'Grace', 'Noah', 'Aisha', 'Felix', 'Marta', 'Samir', 'Chloe', 'Hugo', 'Ines', 'Jonas', 'Mei', 'Oscar',
 ]
 export const lastNames = [
   'Smith', 'Johnson', 'Lee', 'Walker', 'Lopez', 'Hill', 'Green', 'Adams', 'Turner', 'Campbell', 'Parker', 'Evans',
   'Edwards', 'Collins', 'Stewart', 'Morris', 'Rogers', 'Reed', 'Cook', 'Morgan', 'Bell', 'Murphy', 'Bailey', 'Cooper',
+  'Shaw', 'Byrne', 'Nowak', 'Okafor', 'Novak', 'Haddad', 'Fischer', 'Silva', 'Dubois', 'Keller', 'Rossi', 'Moreau',
 ]
 
 // ----- Customer records and leads (Phase 20) -----
@@ -200,4 +258,8 @@ export const leads = [
   ['Marcus Obi', 'marcus.obi@example.com', '', 'Obi Garage', 'website', 'Asked whether we fit the parts as well as sell them', 23],
   ['Yuki Tanaka', 'yuki.tanaka@example.com', '+44 7700 667412', '', 'referral', 'Friend of a regular — wants a webcam that works on Linux', 31],
   ['Claire Bennett', 'claire.bennett@example.com', '+44 7700 330199', 'Bennett Clinic', 'phone', 'Needs two printers before the end of the quarter', 44],
+  ['Tomasz Nowak', 'tomasz.nowak@example.com', '+44 7700 771244', 'Nowak Plumbing', 'walk_in', 'Wants a rugged tablet for the vans — showing him the 10" next week', 6],
+  ['Amina Haddad', 'amina.haddad@example.com', '', '', 'website', 'Asked about student discount on the Chromebook', 9],
+  ['Felix Keller', 'felix.keller@example.com', '+44 7700 884517', 'Keller Studio', 'referral', 'Sent by Marin Design — needs two ultrawide monitors', 14],
+  ['Grace Okafor', 'grace.okafor@example.com', '+44 7700 229630', 'Okafor Tutoring', 'phone', 'Twelve headsets for an online class, deciding between two models', 27],
 ]

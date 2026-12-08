@@ -6,6 +6,11 @@ import Order from '../src/models/Order.js'
 // Reports and CSV exports (API.md, section 13).
 // The thing worth testing hardest: every number is NET — returns and refunds are subtracted,
 // and cancelled orders don't count at all.
+//
+// These log in as an ADMIN, whose scope is the whole shop. The subject here is the ARITHMETIC
+// of a report, and since Phase 24 a report only covers your own scope — an employee asking
+// about orders a stand-in id took would get a page of zeros and prove nothing. WHO SEES WHAT
+// has tests of its own, in `scope.test.js`.
 
 before(openTestDB)
 beforeEach(clearTestDB)
@@ -48,7 +53,7 @@ const product0Id = '6710c0ffee0000000000a001'
 
 describe('GET /api/reports', () => {
   it('sums up a period: net revenue, items sold and the average order', async () => {
-    const asEmployee = await loginAs(await createUser({ role: 'employee' }))
+    const asAdmin = await loginAs(await createUser({ role: 'admin' }))
     const mouse = await createProduct({ name: 'Mouse', priceCents: 2500 })
     const cable = await createProduct({ name: 'Cable', priceCents: 1000 })
 
@@ -66,7 +71,7 @@ describe('GET /api/reports', () => {
       makeOrder({ lines: [{ product: mouse, quantity: 10 }], createdAt: daysAgo(1), status: 'cancelled' }),
     ])
 
-    const res = await asEmployee.get('/api/reports').expect(200)
+    const res = await asAdmin.get('/api/reports').expect(200)
     const { summary } = res.body
 
     assert.equal(summary.orders, 2) // the cancelled one isn't counted
@@ -79,7 +84,7 @@ describe('GET /api/reports', () => {
   })
 
   it('defaults to the last 30 days and leaves older orders out', async () => {
-    const asEmployee = await loginAs(await createUser({ role: 'employee' }))
+    const asAdmin = await loginAs(await createUser({ role: 'admin' }))
     const product = await createProduct({ priceCents: 1000 })
 
     await Order.create([
@@ -87,18 +92,18 @@ describe('GET /api/reports', () => {
       makeOrder({ lines: [{ product, quantity: 1 }], createdAt: daysAgo(90) }), // too old
     ])
 
-    const res = await asEmployee.get('/api/reports').expect(200)
+    const res = await asAdmin.get('/api/reports').expect(200)
     assert.equal(res.body.summary.orders, 1)
     assert.equal(res.body.range.to, today)
     assert.equal(res.body.daily.length, 30) // one row per day, including the quiet ones
   })
 
   it('honours from/to and gives every day in the range, zeros included', async () => {
-    const asEmployee = await loginAs(await createUser({ role: 'employee' }))
+    const asAdmin = await loginAs(await createUser({ role: 'admin' }))
     const product = await createProduct({ priceCents: 500 })
     await Order.create(makeOrder({ lines: [{ product, quantity: 2 }], createdAt: new Date('2026-03-02T10:00:00Z') }))
 
-    const res = await asEmployee.get('/api/reports?from=2026-03-01&to=2026-03-05').expect(200)
+    const res = await asAdmin.get('/api/reports?from=2026-03-01&to=2026-03-05').expect(200)
     assert.equal(res.body.daily.length, 5)
     assert.deepEqual(
       res.body.daily.map((day) => day.revenueCents),
@@ -108,7 +113,7 @@ describe('GET /api/reports', () => {
   })
 
   it('ranks the top products and groups money by category', async () => {
-    const asEmployee = await loginAs(await createUser({ role: 'employee' }))
+    const asAdmin = await loginAs(await createUser({ role: 'admin' }))
     const laptop = await createProduct({ name: 'Laptop', category: 'Computers', priceCents: 50000 })
     const mouse = await createProduct({ name: 'Mouse', category: 'Accessories', priceCents: 2500 })
     const pad = await createProduct({ name: 'Pad', category: 'Accessories', priceCents: 1000 })
@@ -118,7 +123,7 @@ describe('GET /api/reports', () => {
       makeOrder({ lines: [{ product: mouse, quantity: 4 }, { product: pad, quantity: 2 }], createdAt: daysAgo(1) }),
     ])
 
-    const res = await asEmployee.get('/api/reports').expect(200)
+    const res = await asAdmin.get('/api/reports').expect(200)
 
     assert.deepEqual(
       res.body.topProducts.map((row) => [row.name, row.quantitySold, row.revenueCents]),
@@ -138,7 +143,7 @@ describe('GET /api/reports', () => {
   })
 
   it('takes returned items off a product and its category', async () => {
-    const asEmployee = await loginAs(await createUser({ role: 'employee' }))
+    const asAdmin = await loginAs(await createUser({ role: 'admin' }))
     const mouse = await createProduct({ name: 'Mouse', category: 'Accessories', priceCents: 2500 })
 
     await Order.create(
@@ -150,14 +155,14 @@ describe('GET /api/reports', () => {
       }),
     )
 
-    const res = await asEmployee.get('/api/reports').expect(200)
+    const res = await asAdmin.get('/api/reports').expect(200)
     assert.equal(res.body.topProducts[0].quantitySold, 3) // not 4
     assert.equal(res.body.topProducts[0].revenueCents, 7500)
     assert.equal(res.body.byCategory[0].revenueCents, 7500)
   })
 
   it('groups by the staff name stored on the order, and by payment method', async () => {
-    const asEmployee = await loginAs(await createUser({ role: 'employee' }))
+    const asAdmin = await loginAs(await createUser({ role: 'admin' }))
     const product = await createProduct({ priceCents: 1000 })
 
     await Order.create([
@@ -166,7 +171,7 @@ describe('GET /api/reports', () => {
       makeOrder({ lines: [{ product, quantity: 1 }], createdAt: daysAgo(1), staff: 'Max Manager', paymentMethod: 'card' }),
     ])
 
-    const res = await asEmployee.get('/api/reports').expect(200)
+    const res = await asAdmin.get('/api/reports').expect(200)
     assert.deepEqual(
       res.body.byStaff.map((row) => [row.name, row.orders, row.revenueCents]),
       [
@@ -184,8 +189,8 @@ describe('GET /api/reports', () => {
   })
 
   it('answers with zeros, not an error, when nothing happened', async () => {
-    const asEmployee = await loginAs(await createUser({ role: 'employee' }))
-    const res = await asEmployee.get('/api/reports?from=2020-01-01&to=2020-01-03').expect(200)
+    const asAdmin = await loginAs(await createUser({ role: 'admin' }))
+    const res = await asAdmin.get('/api/reports?from=2020-01-01&to=2020-01-03').expect(200)
 
     assert.deepEqual(res.body.summary, {
       orders: 0,
@@ -203,15 +208,15 @@ describe('GET /api/reports', () => {
   })
 
   it('refuses a backwards or far too long range', async () => {
-    const asEmployee = await loginAs(await createUser({ role: 'employee' }))
+    const asAdmin = await loginAs(await createUser({ role: 'admin' }))
 
-    const backwards = await asEmployee.get('/api/reports?from=2026-05-01&to=2026-04-01').expect(400)
+    const backwards = await asAdmin.get('/api/reports?from=2026-05-01&to=2026-04-01').expect(400)
     assert.match(backwards.body.errors.from, /on or before/)
 
-    const tooLong = await asEmployee.get('/api/reports?from=2020-01-01&to=2026-01-01').expect(400)
+    const tooLong = await asAdmin.get('/api/reports?from=2020-01-01&to=2026-01-01').expect(400)
     assert.match(tooLong.body.errors.to, /at most 366 days/)
 
-    await asEmployee.get('/api/reports?from=01-05-2026').expect(400)
+    await asAdmin.get('/api/reports?from=01-05-2026').expect(400)
   })
 })
 
@@ -220,13 +225,13 @@ describe('the CSV downloads', () => {
   const csvLines = (text) => text.replace(/^﻿/, '').trim().split('\r\n')
 
   it('exports orders as a spreadsheet file', async () => {
-    const asManager = await loginAs(await createUser({ role: 'manager' }))
+    const asAdmin = await loginAs(await createUser({ role: 'admin' }))
     const product = await createProduct({ name: 'Mouse', sku: 'WM-1', priceCents: 2500 })
     await Order.create(
       makeOrder({ lines: [{ product, quantity: 2 }], createdAt: new Date('2026-03-02T10:05:00Z'), paymentMethod: 'card' }),
     )
 
-    const res = await asManager.get('/api/reports/orders.csv').expect(200)
+    const res = await asAdmin.get('/api/reports/orders.csv').expect(200)
 
     // It must arrive as a FILE, not as something the browser shows
     assert.match(res.headers['content-type'], /text\/csv/)
@@ -245,34 +250,34 @@ describe('the CSV downloads', () => {
   })
 
   it('wraps cells that contain a comma or a quote, and defuses formulas', async () => {
-    const asManager = await loginAs(await createUser({ role: 'manager' }))
+    const asAdmin = await loginAs(await createUser({ role: 'admin' }))
     const product = await createProduct({ name: 'Cable, 3m "long"', sku: 'CB-1', priceCents: 500 })
     const order = makeOrder({ lines: [{ product, quantity: 1 }] })
     // A name that Excel would otherwise run as a formula
     order.customer = { name: '=1+1', email: '', phone: '' }
     await Order.create(order)
 
-    const row = csvLines((await asManager.get('/api/reports/orders.csv').expect(200)).text)[1]
+    const row = csvLines((await asAdmin.get('/api/reports/orders.csv').expect(200)).text)[1]
     assert.match(row, /"1 x Cable, 3m ""long"""/) // the comma and the doubled quotes
     assert.match(row, /,'=1\+1,/) // a single quote in front, so it stays text
   })
 
   it('exports products, with the stock value worked out', async () => {
-    const asManager = await loginAs(await createUser({ role: 'manager' }))
+    const asAdmin = await loginAs(await createUser({ role: 'admin' }))
     await createProduct({ name: 'Mouse', sku: 'WM-1', category: 'Acc', priceCents: 2500, stock: 4, reorderLevel: 10 })
     await createProduct({ name: 'Gone', sku: 'OLD-1', priceCents: 100, isActive: false })
 
-    const lines = csvLines((await asManager.get('/api/reports/products.csv').expect(200)).text)
+    const lines = csvLines((await asAdmin.get('/api/reports/products.csv').expect(200)).text)
     assert.equal(lines.length, 2) // only the active one by default
     assert.equal(lines[0], 'Name,SKU,Category,Price,Stock,Reorder level,Running low,Status,Stock value')
     assert.equal(lines[1], 'Mouse,WM-1,Acc,25.00,4,10,yes,active,100.00') // 4 × $25
 
-    const all = csvLines((await asManager.get('/api/reports/products.csv?archived=all').expect(200)).text)
+    const all = csvLines((await asAdmin.get('/api/reports/products.csv?archived=all').expect(200)).text)
     assert.equal(all.length, 3)
   })
 
   it('exports customers, grouped by email, with refunds taken off', async () => {
-    const asManager = await loginAs(await createUser({ role: 'manager' }))
+    const asAdmin = await loginAs(await createUser({ role: 'admin' }))
     const product = await createProduct({ priceCents: 1000 })
 
     const two = makeOrder({ lines: [{ product, quantity: 2 }], createdAt: daysAgo(5), refundedCents: 500 })
@@ -281,13 +286,14 @@ describe('the CSV downloads', () => {
     walkIn.customer = { name: 'Walk-in', email: '', phone: '' } // belongs to nobody
     await Order.create([two, one, walkIn])
 
-    const lines = csvLines((await asManager.get('/api/reports/customers.csv').expect(200)).text)
+    const lines = csvLines((await asAdmin.get('/api/reports/customers.csv').expect(200)).text)
     assert.equal(lines.length, 2) // one customer, plus the header — the walk-in isn't one
     assert.equal(lines[0], 'Name,Email,Phone,Orders,Spent,First order,Last order')
     assert.match(lines[1], /^Report Customer,report@example\.com,,2,25\.00,/) // $20 + $10 − $5
   })
 
   it('needs export_data: an employee can read the reports but not download them', async () => {
+    // The one test here that really is about a role rather than about arithmetic
     const asEmployee = await loginAs(await createUser({ role: 'employee' }))
     await asEmployee.get('/api/reports').expect(200)
     await asEmployee.get('/api/reports/orders.csv').expect(403)

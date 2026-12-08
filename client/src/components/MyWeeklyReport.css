@@ -1,0 +1,53 @@
+/* The two weekly-report panels (Phase 25): your own week in words, and — for a manager — the
+   reports from their team. Both are shared by the pop-up that reads one, which is why this file
+   belongs to the components rather than to the page.
+
+   Everything here is a token from index.css: no colour, size or spacing is typed in, which is
+   what keeps a new panel the same as the ones next to it. */
+
+.my-week,
+.team-reports {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+
+/* What somebody typed, shown back as they typed it. `pre-line` keeps their line breaks and
+   still wraps long lines — without it a report would come back as one run-on paragraph. */
+.report-text {
+  white-space: pre-line;
+  color: var(--text);
+}
+
+.my-week-part,
+.my-week-reply {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+}
+
+.my-week-label {
+  font-size: var(--fs-sm);
+  color: var(--text-muted);
+  font-weight: 600;
+}
+
+/* The manager's reply. A panel INSIDE a card gets --surface-sunken, never --bg: on glass, a
+   page-coloured block reads as a sticker stuck to the card. The violet rim says "this is the
+   answer you were waiting for" without spending a second accent on the page. */
+.my-week-reply {
+  padding: var(--space-3);
+  border-radius: var(--radius);
+  background: var(--surface-sunken);
+  border: 1px solid var(--accent-rim);
+}
+
+/* On paper the panels are part of the report, but a form and a button are not: the page's own
+   print block (WeeklyReport.css) hides the shell, and this hides what you cannot print. */
+@media print {
+  .my-week .form-actions,
+  .my-week .card-head .btn,
+  .team-reports .row-actions {
+    display: none;
+  }
+}

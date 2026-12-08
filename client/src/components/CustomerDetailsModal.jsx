@@ -4,13 +4,14 @@ import Pagination from './Pagination'
 import OrderStatusBadge from './OrderStatusBadge'
 import OrderDetailsModal from './OrderDetailsModal'
 import CustomerFormModal from './CustomerFormModal'
+import AssignCustomerModal from './AssignCustomerModal'
 import { useAuth } from '../context/AuthContext'
 import { usePagedList } from '../hooks/usePagedList'
 import { getOrders } from '../api/orders'
-import { getCustomers, deleteCustomer } from '../api/customers'
+import { getCustomers, deleteCustomer, updateCustomer } from '../api/customers'
 import { formatMoney } from '../utils/money'
 import { addressLines, hasAddress } from '../utils/address'
-import { customerSourceLabels, describeCustomer } from '../utils/customers'
+import { customerSourceLabels, customerStageLabels, choosableStages, describeCustomer } from '../utils/customers'
 import './CustomerDetailsModal.css'
 
 const PAGE_SIZE = 5
@@ -33,8 +34,10 @@ function CustomerDetailsModal({ customer: initialCustomer, onChanged, onClose })
   const [page, setPage] = useState(1)
   const [openOrder, setOpenOrder] = useState(null)
   const [isEditing, setIsEditing] = useState(false)
+  const [isAssigning, setIsAssigning] = useState(false)
   const [actionError, setActionError] = useState('')
   const [isDeleting, setIsDeleting] = useState(false)
+  const [isMovingStage, setIsMovingStage] = useState(false)
 
   const record = customer.record
 
@@ -67,6 +70,23 @@ function CustomerDetailsModal({ customer: initialCustomer, onChanged, onClose })
   const handleRecordSaved = () => {
     onChanged()
     refreshCustomer()
+  }
+
+  // Moving a lead along is the commonest thing anybody does to one, so it is a drop-down right
+  // here rather than a trip through the edit form. The server logs it as its own kind of event
+  // (`customer.stage_changed`), which is why this doesn't go through the form either.
+  const handleStage = async (event) => {
+    const stage = event.target.value
+    setActionError('')
+    setIsMovingStage(true)
+    try {
+      await updateCustomer(record.id, { stage })
+      onChanged()
+      await refreshCustomer()
+    } catch (err) {
+      setActionError(`Couldn't move them along: ${err.message}`)
+    }
+    setIsMovingStage(false)
   }
 
   const handleDelete = async () => {
@@ -105,9 +125,16 @@ function CustomerDetailsModal({ customer: initialCustomer, onChanged, onClose })
         <section className="customer-record">
           <div className="card-head">
             <h3 className="customer-heading">What we know</h3>
-            {can('manage_customers') &&
+            {can('manage_own_customers') &&
               (record ? (
                 <div className="row-actions">
+                  {/* Handing somebody over is a different act from correcting their details, so
+                      it is a different button and a different permission (admins and managers). */}
+                  {can('assign_customers') && (
+                    <button className="btn btn-small" onClick={() => setIsAssigning(true)}>
+                      Assign
+                    </button>
+                  )}
                   <button className="btn btn-small" onClick={() => setIsEditing(true)}>
                     Edit
                   </button>
@@ -131,6 +158,42 @@ function CustomerDetailsModal({ customer: initialCustomer, onChanged, onClose })
               <div>
                 <dt>How we met</dt>
                 <dd>{customerSourceLabels[record.source] ?? record.source}</dd>
+              </div>
+              <div>
+                <dt>Looked after by</dt>
+                <dd>
+                  {record.owner?.name ?? 'nobody yet'}
+                  {/* Only shown while it is recent news; after that it is just history */}
+                  {record.assignedBy && (
+                    <span className="cell-sub">
+                      given by {record.assignedBy.name} on {formatDate(record.assignedAt)}
+                    </span>
+                  )}
+                </dd>
+              </div>
+              <div>
+                <dt>Stage</dt>
+                <dd>
+                  {/* A customer is `won` by definition (they have ordered), and that is not a
+                      choice anybody gets to change — so they see the word, not a drop-down. */}
+                  {customer.status === 'customer' || !can('manage_own_customers') ? (
+                    customerStageLabels[customer.stage] ?? customer.stage
+                  ) : (
+                    <select
+                      className="input list-select"
+                      value={record.stage}
+                      onChange={handleStage}
+                      disabled={isMovingStage}
+                      aria-label="Stage"
+                    >
+                      {choosableStages.map((value) => (
+                        <option key={value} value={value}>
+                          {customerStageLabels[value]}
+                        </option>
+                      ))}
+                    </select>
+                  )}
+                </dd>
               </div>
               <div>
                 <dt>Address</dt>
@@ -269,6 +332,14 @@ function CustomerDetailsModal({ customer: initialCustomer, onChanged, onClose })
           order={openOrder}
           onChanged={handleOrderChanged}
           onClose={() => setOpenOrder(null)}
+        />
+      )}
+
+      {isAssigning && (
+        <AssignCustomerModal
+          customer={customer}
+          onAssigned={handleRecordSaved}
+          onClose={() => setIsAssigning(false)}
         />
       )}
 

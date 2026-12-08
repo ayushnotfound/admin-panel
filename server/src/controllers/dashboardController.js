@@ -1,7 +1,7 @@
 import Order from '../models/Order.js'
 import Product, { runningLowFilter } from '../models/Product.js'
 import User from '../models/User.js'
-import { scopedOrders } from '../utils/scope.js'
+import { resolvePerson } from '../utils/scope.js'
 
 // GET /api/dashboard (API.md, section 9) — every number on the Dashboard, calculated from
 // the real orders in MongoDB. Cancelled orders never count. Months are calendar months in UTC.
@@ -44,8 +44,14 @@ export async function getDashboard(req, res) {
   const firstMonth = monthStart(now, -11) // 12 months in total, including this one
 
   // Whose work is this dashboard about? `filter` is {} for an admin, "orders I took" for an
-  // employee, and "orders my team or I took" for a manager.
-  const { scope, staff, filter } = await scopedOrders(req.user)
+  // employee, and "orders my team or I took" for a manager — or ONE person's orders when
+  // `?person=` named somebody this asker is allowed to ask about (Phase 24).
+  const { scope, staff, person, filter } = await resolvePerson(req.user, req.valid.query.person)
+
+  // Narrowed to one person? Then the cards that describe a WHOLE scope don't belong on it: a
+  // team table of one row, or "6 people including you" next to one person's sales, would both
+  // be answers to a question nobody asked.
+  const isOnePerson = Boolean(person)
 
   // A fair comparison: this month SO FAR vs the SAME number of days of last month.
   // (On the 14th, comparing half a month with a whole one would always look like a drop.)
@@ -123,14 +129,14 @@ export async function getDashboard(req, res) {
   }
 
   // The fourth card is different per dashboard, and a card that isn't sent simply isn't shown.
-  if (scope === 'shop') {
+  if (scope === 'shop' && !isOnePerson) {
     const [activeUsers, activeUsersAtMonthStart] = await Promise.all([
       User.countDocuments({ isActive: true }),
       User.countDocuments({ isActive: true, createdAt: { $lt: thisMonth } }),
     ])
     stats.users = { value: activeUsers, change: percentChange(activeUsers, activeUsersAtMonthStart) }
   }
-  if (scope === 'team') {
+  if (scope === 'team' && !isOnePerson) {
     // "6 people, including you". There is no sensible % change for the size of a team, so it
     // has none — StatCard shows the caller's own wording instead of inventing one.
     stats.teamSize = { value: staff.length, change: null }
@@ -138,6 +144,9 @@ export async function getDashboard(req, res) {
 
   res.json({
     scope,
+    // Whose numbers these are, when they are one person's: an employee's always are (they are
+    // the only person in their world), and anybody else's only when they asked.
+    person,
     stats,
     monthly,
     lowStock,
@@ -145,7 +154,7 @@ export async function getDashboard(req, res) {
     // One row per person, built from `staff` rather than from the groups, so somebody who took
     // nothing this month still appears (with zeros) instead of quietly dropping off their
     // manager's dashboard. Busiest first.
-    ...(scope === 'team' ? { team: teamRows(staff, orderStats.byStaff, req.user) } : {}),
+    ...(scope === 'team' && !isOnePerson ? { team: teamRows(staff, orderStats.byStaff, req.user) } : {}),
   })
 }
 

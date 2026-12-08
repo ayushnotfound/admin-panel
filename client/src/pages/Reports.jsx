@@ -3,6 +3,7 @@ import StatCard from '../components/StatCard'
 import BarChart from '../components/BarChart'
 import LineChart from '../components/LineChart'
 import ListPlaceholder from '../components/ListPlaceholder'
+import PersonPicker from '../components/PersonPicker'
 import { useAuth } from '../context/AuthContext'
 import { usePagedList } from '../hooks/usePagedList'
 import { getReports, downloadOrdersCsv, downloadProductsCsv, downloadCustomersCsv } from '../api/reports'
@@ -58,6 +59,9 @@ function Reports() {
   const canExport = can('export_data')
 
   const [range, setRange] = useState(() => quickRanges[1].range()) // the last 30 days
+  // Whose numbers (Phase 24): '' means "my whole scope" — an employee's own work, a manager's
+  // team, an admin's shop. The picker itself only appears for somebody with colleagues in it.
+  const [person, setPerson] = useState('')
   // Which quick button is the current choice ('' once the dates are edited by hand). It is
   // kept next to the dates rather than worked out from them: "This month" and "Last 30 days"
   // can be the exact same two dates on the 30th, and the button you pressed is the honest
@@ -66,11 +70,13 @@ function Reports() {
 
   // The same hook the list pages use: it asks again whenever the dates change, keeps the old
   // numbers on screen (faded) while the new ones load, and ignores outdated answers.
-  const { data, isLoading, error, reload } = usePagedList(getReports, range)
+  // `person` travels with the dates, so changing either asks the same question again.
+  const query = { ...range, person }
+  const { data, isLoading, error, reload } = usePagedList(getReports, query)
 
   // A second, identical question about the period just before this one. Same endpoint, same
   // hook — so the comparison on the cards is real data, not an estimate.
-  const previous = usePagedList(getReports, previousRangeOf(range))
+  const previous = usePagedList(getReports, { ...previousRangeOf(range), person })
 
   // Which download is running, and anything that went wrong with it
   const [busyExport, setBusyExport] = useState('')
@@ -106,7 +112,11 @@ function Reports() {
     return <ListPlaceholder loadingText="Loading the report…" error={error} onRetry={reload} what="reports" />
   }
 
-  const { summary, daily, topProducts, byCategory, byStaff, byPaymentMethod } = data
+  const { summary, daily, topProducts, byCategory, byStaff, byManager, byPaymentMethod, person: about } = data
+  // Two tables come and go with the scope, and the rule is the app's usual one: what the
+  // server didn't send isn't drawn. `byStaff` is missing for ONE person's report (a single row
+  // would only repeat the totals above it), and `byManager` — a row per team — arrives only
+  // with the shop's own report, because a manager's view already *is* one team.
 
   // ----- The comparison with the period before -----
   const days = dayCount(range)
@@ -143,6 +153,9 @@ function Reports() {
               {formatDay(data.range.from)} → {formatDay(data.range.to)}
             </h2>
             <p className="list-count">
+              {/* Whose report this is, in the server's own words: it sends `person` when the
+                  numbers are about one person, and null for a whole team or shop. */}
+              {about ? `${about.name} · ` : ''}
               {days} {dayWord} · {summary.orders} {summary.orders === 1 ? 'order' : 'orders'}
               {isLoading && ' · loading…'}
             </p>
@@ -165,6 +178,8 @@ function Reports() {
                 </button>
               ))}
             </div>
+
+            <PersonPicker value={person} onChange={setPerson} everyoneLabel="Everyone" />
 
             <label className="list-date">
               <span>From</span>
@@ -391,38 +406,78 @@ function Reports() {
 
       {/* ----- Who sold it, and how it was paid ----- */}
       <div className="reports-columns">
-        <div className="card">
-          <div className="card-head">
-            <h3 className="card-title">By staff member</h3>
-          </div>
-          <div className="table-wrapper">
-            <table className="table">
-              <thead>
-                <tr>
-                  <th>Taken by</th>
-                  <th className="num">Orders</th>
-                  <th className="num">Revenue</th>
-                </tr>
-              </thead>
-              <tbody>
-                {byStaff.map((row) => (
-                  <tr key={row.name}>
-                    <td className="cell-strong">{row.name}</td>
-                    <td className="num">{row.orders}</td>
-                    <td className="num">{formatMoney(row.revenueCents)}</td>
-                  </tr>
-                ))}
-                {byStaff.length === 0 && (
+        {byStaff && (
+          <div className="card">
+            <div className="card-head">
+              <h3 className="card-title">By staff member</h3>
+            </div>
+            <div className="table-wrapper">
+              <table className="table">
+                <thead>
                   <tr>
-                    <td colSpan={3} className="list-empty">
-                      No orders in this period.
-                    </td>
+                    <th>Taken by</th>
+                    <th className="num">Orders</th>
+                    <th className="num">Revenue</th>
                   </tr>
+                </thead>
+                <tbody>
+                  {byStaff.map((row) => (
+                    <tr key={row.name}>
+                      <td className="cell-strong">{row.name}</td>
+                      <td className="num">{row.orders}</td>
+                      <td className="num">{formatMoney(row.revenueCents)}</td>
+                    </tr>
+                  ))}
+                  {byStaff.length === 0 && (
+                    <tr>
+                      <td colSpan={3} className="list-empty">
+                        No orders in this period.
+                      </td>
+                    </tr>
                 )}
               </tbody>
             </table>
           </div>
         </div>
+        )}
+
+        {/* One row per TEAM, for the shop's own report only. A team is who reports to whom
+            NOW, so moving somebody moves their past orders with them — the same rule as the
+            dashboard's scope, worked out by the server. */}
+        {byManager && (
+          <div className="card">
+            <div className="card-head">
+              <h3 className="card-title">By team</h3>
+            </div>
+            <div className="table-wrapper">
+              <table className="table">
+                <thead>
+                  <tr>
+                    <th>Manager</th>
+                    <th className="num">Orders</th>
+                    <th className="num">Revenue</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {byManager.map((row) => (
+                    <tr key={row.name}>
+                      <td className="cell-strong">{row.name}</td>
+                      <td className="num">{row.orders}</td>
+                      <td className="num">{formatMoney(row.revenueCents)}</td>
+                    </tr>
+                  ))}
+                  {byManager.length === 0 && (
+                    <tr>
+                      <td colSpan={3} className="list-empty">
+                        No orders in this period.
+                      </td>
+                    </tr>
+                  )}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        )}
 
         <div className="card">
           <div className="card-head">

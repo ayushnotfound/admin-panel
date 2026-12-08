@@ -107,9 +107,11 @@ describe('POST /api/orders', () => {
 })
 
 describe('PATCH /api/orders/:id/status', () => {
-  // A fresh pending order (2 items of a product that started with 10 in stock)
-  async function pendingOrder() {
-    const asEmployee = await loginAs(await createUser({ role: 'employee' }))
+  // A fresh pending order (2 items of a product that started with 10 in stock).
+  // `employeeFields` is for the one test that needs this employee to be on somebody's TEAM:
+  // since Phase 24 an order is only reachable by the people whose scope it is in.
+  async function pendingOrder(employeeFields = {}) {
+    const asEmployee = await loginAs(await createUser({ role: 'employee', ...employeeFields }))
     const product = await createProduct({ stock: 10 })
     const res = await asEmployee.post('/api/orders').send({ customer, items: [{ productId: product.id, quantity: 2 }] })
     return { order: res.body.order, product, asEmployee }
@@ -132,14 +134,18 @@ describe('PATCH /api/orders/:id/status', () => {
     assert.equal(skip.body.message, "A pending order can't be changed to delivered")
   })
 
-  it("doesn't let employees cancel — managers can, and the stock comes back", async () => {
-    const { order, product, asEmployee } = await pendingOrder()
+  it("doesn't let employees cancel — their manager can, and the stock comes back", async () => {
+    // THEIR manager, not just any manager: since Phase 24 an order belongs to the people whose
+    // scope it is in, so a manager from another team would get a 404 here rather than a 403 —
+    // and this test is about the permission, not about the scope (see scope.test.js for that).
+    const manager = await createUser({ role: 'manager', name: 'Max Manager' })
+    const { order, product, asEmployee } = await pendingOrder({ manager: manager._id })
     assert.equal(await stockOf(product), 8)
 
     const refused = await asEmployee.patch(`/api/orders/${order.id}/status`).send({ status: 'cancelled' }).expect(403)
     assert.equal(refused.body.message, "You don't have permission to cancel orders")
 
-    const asManager = await loginAs(await createUser({ role: 'manager' }))
+    const asManager = await loginAs(manager)
     await asManager.patch(`/api/orders/${order.id}/status`).send({ status: 'cancelled' }).expect(200)
     assert.equal(await stockOf(product), 10)
 
@@ -152,8 +158,12 @@ describe('PATCH /api/orders/:id/status', () => {
 })
 
 describe('GET /api/orders', () => {
+  // These two log in as an ADMIN, whose scope is the whole shop: the subject is the SEARCHING,
+  // sorting and date filtering, and the orders below are written straight to the database with
+  // a stand-in `createdBy`, which since Phase 24 no employee's scope would include. Who sees
+  // whose orders is tested on its own, in `scope.test.js`.
   it('lists newest first and filters by status, search and date', async () => {
-    const asEmployee = await loginAs(await createUser({ role: 'employee' }))
+    const asAdmin = await loginAs(await createUser({ role: 'admin' }))
     const product = await createProduct()
     const base = { items: [{ product: product._id, name: 'P', sku: 'P', priceCents: 100, quantity: 1 }], totalCents: 100, itemCount: 1, createdBy: { id: product._id, name: 'X' } }
     await Order.create([
@@ -161,24 +171,24 @@ describe('GET /api/orders', () => {
       { ...base, orderNumber: 'ORD-01002', customer: { name: 'New Customer', email: 'new@example.com' }, status: 'pending', createdAt: new Date('2026-03-05T12:00:00Z') },
     ])
 
-    const all = await asEmployee.get('/api/orders').expect(200)
+    const all = await asAdmin.get('/api/orders').expect(200)
     assert.deepEqual(all.body.items.map((o) => o.orderNumber), ['ORD-01002', 'ORD-01001'])
 
-    const pending = await asEmployee.get('/api/orders?status=pending').expect(200)
+    const pending = await asAdmin.get('/api/orders?status=pending').expect(200)
     assert.equal(pending.body.total, 1)
 
-    const search = await asEmployee.get('/api/orders?search=new@ex').expect(200)
+    const search = await asAdmin.get('/api/orders?search=new@ex').expect(200)
     assert.equal(search.body.items[0].orderNumber, 'ORD-01002')
 
     // `to` includes the whole day
-    const january = await asEmployee.get('/api/orders?from=2026-01-01&to=2026-01-10').expect(200)
+    const january = await asAdmin.get('/api/orders?from=2026-01-01&to=2026-01-10').expect(200)
     assert.deepEqual(january.body.items.map((o) => o.orderNumber), ['ORD-01001'])
 
-    await asEmployee.get('/api/orders?from=10-01-2026').expect(400)
+    await asAdmin.get('/api/orders?from=10-01-2026').expect(400)
   })
 
   it('lists one customer\'s orders with an exact customerEmail (not "contains")', async () => {
-    const asEmployee = await loginAs(await createUser({ role: 'employee' }))
+    const asAdmin = await loginAs(await createUser({ role: 'admin' }))
     const product = await createProduct()
     const base = { items: [{ product: product._id, name: 'P', sku: 'P', priceCents: 100, quantity: 1 }], totalCents: 100, itemCount: 1, createdBy: { id: product._id, name: 'X' } }
     await Order.create([
@@ -187,10 +197,10 @@ describe('GET /api/orders', () => {
       { ...base, orderNumber: 'ORD-01003', customer: { name: 'Ann', email: 'ann@example.com' } },
     ])
 
-    const res = await asEmployee.get('/api/orders?customerEmail=Ann@Example.com&sort=orderNumber&order=asc').expect(200)
+    const res = await asAdmin.get('/api/orders?customerEmail=Ann@Example.com&sort=orderNumber&order=asc').expect(200)
     assert.deepEqual(res.body.items.map((o) => o.orderNumber), ['ORD-01001', 'ORD-01003'])
 
-    await asEmployee.get('/api/orders?customerEmail=nope').expect(400)
+    await asAdmin.get('/api/orders?customerEmail=nope').expect(400)
   })
 })
 

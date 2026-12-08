@@ -34,6 +34,19 @@ const statusOptions = ['pending', 'paid', 'shipped', 'delivered', 'cancelled']
 const formatDate = (iso) => new Intl.DateTimeFormat(undefined, { dateStyle: 'medium' }).format(new Date(iso))
 
 // Orders page — everyone can see orders; employees and up can create them and move them forward
+// WHOSE ORDERS ARE ON THIS PAGE (Phase 24). The server sends `scope` — 'own' for an employee
+// (the orders they took, plus their own customers'), 'team' for a manager, 'shop' for an admin
+// — and decides it from the login, so there is no parameter here to get wrong. All the browser
+// does is give that answer a name, exactly as the Dashboard does with its `scopeWords`.
+//
+// "Your orders" is honest about what an employee is looking at. Leaving it as plain "Orders"
+// would quietly suggest the list is the whole shop's and that the shop had three.
+const scopeTitles = {
+  own: 'Your orders',
+  team: "Your team's orders",
+  shop: 'Orders',
+}
+
 function Orders() {
   const { can } = useAuth()
   const canCreate = can('create_orders')
@@ -130,7 +143,7 @@ function Orders() {
     <div className="card">
       <div className="list-toolbar">
         <div>
-          <h2 className="list-title">Orders</h2>
+          <h2 className="list-title">{scopeTitles[data.scope] ?? 'Orders'}</h2>
           <p className="list-count">
             {data.total} {data.total === 1 ? 'order' : 'orders'}
             {isLoading && ' · loading…'}

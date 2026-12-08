@@ -7,6 +7,11 @@ import { weekKey, weekStart, weekFromKey, weekInfo, currentWeekKey } from '../sr
 
 // Tests for the weekly report (API.md, section 13): real calendar weeks, Monday to Sunday,
 // worked out from the orders every time.
+//
+// The ones that count orders log in as an ADMIN, whose scope is the whole shop. The subject
+// here is which days land in which week, and since Phase 24 a report only covers your own
+// scope — an employee asking about orders a stand-in id took would get seven empty days and
+// prove nothing about weeks. WHO SEES WHAT has tests of its own, in `scope.test.js`.
 
 before(openTestDB)
 beforeEach(clearTestDB)
@@ -106,7 +111,7 @@ describe('ISO weeks (utils/weeks.js)', () => {
 // ----- The endpoint -----
 describe('GET /api/reports/weekly', () => {
   it('adds up one calendar week and the week before it, and leaves the neighbours out', async () => {
-    const asEmployee = await loginAs(await createUser({ role: 'employee' }))
+    const asAdmin = await loginAs(await createUser({ role: 'admin' }))
     await Order.create([
       // The week of 26 Oct – 1 Nov
       makeOrder({ createdAt: at('2026-10-26'), totalCents: 1000, itemCount: 2 }),
@@ -118,7 +123,7 @@ describe('GET /api/reports/weekly', () => {
       makeOrder({ createdAt: at('2026-11-02'), totalCents: 7777 }),
     ])
 
-    const res = await asEmployee.get('/api/reports/weekly?week=2026-W44').expect(200)
+    const res = await asAdmin.get('/api/reports/weekly?week=2026-W44').expect(200)
 
     assert.deepEqual(res.body.week.from, '2026-10-26')
     assert.deepEqual(res.body.week.to, '2026-11-01')
@@ -142,13 +147,13 @@ describe('GET /api/reports/weekly', () => {
   })
 
   it('gives all seven days, in order, including the closed ones', async () => {
-    const asEmployee = await loginAs(await createUser({ role: 'employee' }))
+    const asAdmin = await loginAs(await createUser({ role: 'admin' }))
     await Order.create([
       makeOrder({ createdAt: at('2026-10-26'), totalCents: 1000, itemCount: 2 }),
       makeOrder({ createdAt: at('2026-10-30'), totalCents: 500 }),
     ])
 
-    const { daily } = (await asEmployee.get('/api/reports/weekly?week=2026-W44').expect(200)).body
+    const { daily } = (await asAdmin.get('/api/reports/weekly?week=2026-W44').expect(200)).body
 
     assert.equal(daily.length, 7)
     assert.deepEqual(daily.map((day) => day.date), [
@@ -160,7 +165,7 @@ describe('GET /api/reports/weekly', () => {
   })
 
   it('ranks the week’s best sellers, its staff and its categories', async () => {
-    const asEmployee = await loginAs(await createUser({ role: 'employee' }))
+    const asAdmin = await loginAs(await createUser({ role: 'admin' }))
     const mouse = await createProduct({ name: 'Wireless Mouse', sku: 'WM-100', category: 'Accessories' })
     const laptop = await createProduct({ name: 'Laptop', sku: 'LP-1', category: 'Computers' })
     await Order.create([
@@ -169,7 +174,7 @@ describe('GET /api/reports/weekly', () => {
       makeOrder({ createdAt: at('2026-10-28'), totalCents: 200, itemCount: 2, product: mouse, by: 'Ella Employee' }),
     ])
 
-    const res = await asEmployee.get('/api/reports/weekly?week=2026-W44').expect(200)
+    const res = await asAdmin.get('/api/reports/weekly?week=2026-W44').expect(200)
 
     assert.deepEqual(res.body.topProducts.map((p) => [p.name, p.quantitySold, p.revenueCents]), [
       ['Laptop', 1, 5000],
@@ -186,11 +191,11 @@ describe('GET /api/reports/weekly', () => {
   })
 
   it('counts a return against the week of the order it belongs to', async () => {
-    const asEmployee = await loginAs(await createUser({ role: 'employee' }))
+    const asAdmin = await loginAs(await createUser({ role: 'admin' }))
     // Sold in week 44 and 1 of the 2 came back (whenever that happened): week 44 is what changes
     await Order.create(makeOrder({ createdAt: at('2026-10-26'), totalCents: 2000, itemCount: 2, refundedCents: 1000, returnedCount: 1 }))
 
-    const res = await asEmployee.get('/api/reports/weekly?week=2026-W44').expect(200)
+    const res = await asAdmin.get('/api/reports/weekly?week=2026-W44').expect(200)
     assert.equal(res.body.summary.revenueCents, 1000) // 2000 taken, 1000 given back
     assert.equal(res.body.summary.itemsSold, 1)
     assert.equal(res.body.summary.refundedCents, 1000)
@@ -199,8 +204,8 @@ describe('GET /api/reports/weekly', () => {
   })
 
   it('a week with no orders answers with zeros, not with gaps', async () => {
-    const asEmployee = await loginAs(await createUser({ role: 'employee' }))
-    const res = await asEmployee.get('/api/reports/weekly?week=2026-W10').expect(200)
+    const asAdmin = await loginAs(await createUser({ role: 'admin' }))
+    const res = await asAdmin.get('/api/reports/weekly?week=2026-W10').expect(200)
 
     assert.equal(res.body.summary.orders, 0)
     assert.equal(res.body.summary.revenueCents, 0)
@@ -242,13 +247,13 @@ describe('GET /api/reports/weekly', () => {
 
 describe('GET /api/reports/weekly.csv', () => {
   it('sends the week as seven rows, one per day', async () => {
-    const asManager = await loginAs(await createUser({ role: 'manager' }))
+    const asAdmin = await loginAs(await createUser({ role: 'admin' }))
     await Order.create([
       makeOrder({ createdAt: at('2026-10-26'), totalCents: 1000, itemCount: 2 }),
       makeOrder({ createdAt: at('2026-10-26'), totalCents: 500 }),
     ])
 
-    const res = await asManager.get('/api/reports/weekly.csv?week=2026-W44').expect(200)
+    const res = await asAdmin.get('/api/reports/weekly.csv?week=2026-W44').expect(200)
 
     assert.match(res.headers['content-type'], /text\/csv/)
     assert.match(res.headers['content-disposition'], /attachment; filename="week-2026-W44-\d{4}-\d{2}-\d{2}\.csv"/)

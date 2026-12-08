@@ -1,5 +1,6 @@
 import { formatMoney, formatRate } from './money'
-import { customerSourceLabels } from './customers'
+import { customerSourceLabels, customerStageLabels } from './customers'
+import { integrationPlatformLabels, authModeLabels, assignmentModeLabels, duplicatePolicyLabels } from './integrations'
 
 // Turns an activity log entry into words for people. The server stores DATA
 // ({ action: 'product.updated', changes: [{ field: 'priceCents', from: 2499, to: 1999 }] }),
@@ -43,10 +44,12 @@ const fieldNames = {
   returnedCount: 'items returned',
   reason: 'reason',
   restocked: 'back on the shelf',
-  // Customer records (Phase 20)
+  // Customer records (Phase 20), owners and stages (Phase 23)
   company: 'company',
   source: 'how we met them',
   address: 'address',
+  stage: 'stage',
+  owner: 'owner',
   // Discounts and tax (Phase 17)
   type: 'kind',
   value: 'value',
@@ -57,6 +60,12 @@ const fieldNames = {
   discount: 'discount code',
   taxRateBasisPoints: 'tax rate',
   taxLabel: 'tax name',
+  // Connected websites and apps (Phase 26)
+  platform: 'platform',
+  authMode: 'authentication',
+  assignmentMode: 'who picks it up',
+  onDuplicate: 'duplicates',
+  mapping: 'mapped fields',
 }
 
 // One value as text: money as dollars, true/false as words, nothing as "(none)"
@@ -67,11 +76,23 @@ function formatValue(area, field, value) {
   if (field === 'taxRateBasisPoints') return formatRate(value) // 2000 → "20%"
   // `source` holds the server's own value ('walk_in'); customerSourceLabels owns the wording
   if (field === 'source') return customerSourceLabels[value] ?? value
+  if (field === 'stage') return customerStageLabels[value] ?? value
+  // Integrations (Phase 26) — the same split one more time: the server stores 'round_robin',
+  // and utils/integrations.js owns what that is called on screen.
+  if (field === 'platform') return integrationPlatformLabels[value] ?? value
+  if (field === 'authMode') return authModeLabels[value] ?? value
+  if (field === 'assignmentMode') return assignmentModeLabels[value] ?? value
+  if (field === 'onDuplicate') return duplicatePolicyLabels[value] ?? value
+  // `mapping` is logged as a COUNT rather than as the table itself: "mapped fields: 3 → 4" is
+  // what somebody reading the log wants, and the whole table would bury every other entry.
+  if (field === 'mapping') return `${value} field${value === 1 ? '' : 's'}`
   // A date field holds a full timestamp; only the day is interesting here
   if (field === 'startsAt' || field === 'endsAt') return new Date(value).toLocaleDateString()
   if (field === 'isActive') {
     // An inactive user is "deactivated"; an inactive product is "archived"
     if (area === 'products') return value ? 'available' : 'archived'
+    // A switched-off integration isn't "deactivated staff", it is a letterbox nailed shut
+    if (area === 'integrations') return value ? 'on' : 'switched off'
     return value ? 'active' : 'deactivated'
   }
   return String(value)
@@ -185,6 +206,51 @@ export function describeActivity({ area, action, target, changes }) {
       return { text: `edited the record of ${target.label}`, details }
     case 'customer.deleted':
       return { text: `deleted the record of ${target.label}`, details: [] }
+
+    // Phase 23. Both of these read as one sentence rather than as "a field changed", because
+    // they are things that HAPPENED to a lead: somebody worked it, or somebody handed it on.
+    case 'customer.stage_changed': {
+      const { from, to } = changes[0] ?? {}
+      const stage = (value) => customerStageLabels[value] ?? value
+      return { text: `moved ${target.label} from ${stage(from)} to ${stage(to)}`, details: [] }
+    }
+    case 'customer.assigned': {
+      const { from, to } = changes[0] ?? {}
+      // The two NAMES come straight from the entry, so this still reads correctly years later,
+      // after a rename or after somebody has left — the same as `user.manager_changed`.
+      return {
+        text: from ? `moved ${target.label} from ${from} to ${to}` : `gave ${target.label} to ${to}`,
+        details: [],
+      }
+    }
+
+    // A weekly report (Phase 25). `target.label` is the WEEK, and the entry already says who
+    // the actor was — so "Ella Employee submitted her week 2026-W44" needs nothing looked up.
+    case 'weekly_report.submitted':
+      return { text: `submitted a weekly report for ${target.label}`, details: [] }
+    case 'weekly_report.updated':
+      return { text: `edited their weekly report for ${target.label}`, details }
+    case 'weekly_report.reviewed': {
+      // The author's NAME comes with the entry, like the two names on `customer.assigned`, so
+      // this still reads correctly after that person has left.
+      const author = changes[0]?.to
+      return { text: author ? `reviewed ${author}'s report for ${target.label}` : `reviewed a report for ${target.label}`, details: [] }
+    }
+
+    // Connected websites and apps (Phase 26). The KEY never appears in any of these — not the
+    // secret, not its length, not its first characters. The entry only says that one was made,
+    // exactly as a password reset only says that it happened.
+    case 'integration.created':
+      return { text: `connected ${target.label}`, details }
+    case 'integration.updated':
+      if (onlyActiveChange) {
+        return { text: `${onlyActiveChange.to ? 'switched on' : 'switched off'} the ${target.label} integration`, details: [] }
+      }
+      return { text: `edited the ${target.label} integration`, details }
+    case 'integration.secret_regenerated':
+      return { text: `generated a new key for ${target.label}`, details: [] }
+    case 'integration.deleted':
+      return { text: `removed the ${target.label} integration`, details: [] }
 
     case 'discount.created':
       return { text: `created discount code ${target.label}`, details }

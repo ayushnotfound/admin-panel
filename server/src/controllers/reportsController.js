@@ -1,8 +1,10 @@
 import Order from '../models/Order.js'
 import Product, { runningLowFilter } from '../models/Product.js'
+import Customer from '../models/Customer.js'
 import { dateRangeFilter, containsText } from '../utils/pagination.js'
 import { toCsv, sendCsv, csvDateTime, csvMoney } from '../utils/csv.js'
 import { weekInfo, currentWeekKey } from '../utils/weeks.js'
+import { resolvePerson, scopedBusiness } from '../utils/scope.js'
 
 // The Reports endpoints (API.md, section 13): what sold, for whom, and by whom — over a
 // period you choose. The Dashboard answers "how are we doing this month?"; Reports answers
@@ -30,6 +32,52 @@ const soldFilter = (from, to) => {
   if (range) filter.createdAt = range
   return filter
 }
+
+// ----- WHO IS IN THE REPORT -----
+// Every pipeline below starts with the same two things: the period, and WHOSE orders count.
+// The second comes from utils/scope.js, which is the one place that decides it (the dashboard,
+// the Orders list and the Customers page ask the same function), so a new report can't quietly
+// be written without a scope.
+//
+// `byManager`, for an admin: one row per TEAM. An order belongs to a team through the person who
+// took it, looked up now — the same argument Phase 19 makes about `User.manager` and Phase 21
+// about the dashboard: a team is a current fact, so moving somebody moves their past orders with
+// them. A manager's own sales land in their own team's row; an admin's in a row of their own.
+const byManagerPipeline = (match) => [
+  match,
+  {
+    $lookup: {
+      from: 'users',
+      localField: 'createdBy.id',
+      foreignField: '_id',
+      as: 'staff',
+      pipeline: [{ $project: { name: 1, manager: 1 } }],
+    },
+  },
+  { $set: { staffDoc: { $first: '$staff' } } },
+  // Their manager, or themselves when they haven't got one (a manager, or the admin)
+  { $set: { teamId: { $ifNull: ['$staffDoc.manager', '$staffDoc._id'] } } },
+  {
+    $group: {
+      _id: '$teamId',
+      orders: { $sum: 1 },
+      revenueCents: { $sum: { $subtract: ['$totalCents', { $ifNull: ['$refundedCents', 0] }] } },
+    },
+  },
+  // ...and the team's name, which is the manager's name
+  {
+    $lookup: {
+      from: 'users',
+      localField: '_id',
+      foreignField: '_id',
+      as: 'manager',
+      pipeline: [{ $project: { name: 1 } }],
+    },
+  },
+  { $set: { name: { $ifNull: [{ $first: '$manager.name' }, 'Nobody'] } } },
+  { $project: { _id: 0, name: 1, orders: 1, revenueCents: 1 } },
+  { $sort: { revenueCents: -1 } },
+]
 
 // ----- A PERIOD'S TOTALS, DEFINED ONCE -----
 // Both the Reports page (any two dates) and the weekly report (one calendar week) need exactly
@@ -90,10 +138,15 @@ const perLine = [
   { $addFields: { lineRevenue: { $multiply: ['$items.priceCents', '$lineSold'] } } },
 ]
 
-// GET /api/reports?from=&to=
+// GET /api/reports?from=&to=&person=
 export async function getReports(req, res) {
-  const { from, to } = req.valid.query
-  const match = { $match: soldFilter(from, to) }
+  const { from, to, person: personId } = req.valid.query
+
+  // Whose orders count. An employee always gets their own; a manager their team, or one person
+  // on it; an admin the shop, or anybody in it. Out of reach is a 404 (never a 403, which would
+  // confirm the person exists).
+  const { scope, person, filter } = await resolvePerson(req.user, personId)
+  const match = { $match: { ...soldFilter(from, to), ...filter } }
 
   // ONE trip to the database. $facet runs several pipelines over the same orders —
   // like asking one group of people six different questions at the same time.
@@ -149,16 +202,28 @@ export async function getReports(req, res) {
 
         // Who took the orders. The NAME is grouped on, not the id: it's the copy stored on
         // the order, so it still reads correctly after someone's account is deleted.
-        byStaff: [
-          {
-            $group: {
-              _id: '$createdBy.name',
-              orders: { $sum: 1 },
-              revenueCents: { $sum: { $subtract: ['$totalCents', { $ifNull: ['$refundedCents', 0] }] } },
-            },
-          },
-          { $sort: { revenueCents: -1 } },
-        ],
+        //
+        // Left out entirely for ONE person's report (Phase 24): a table with a single row that
+        // repeats the totals above it is not a table, and a report that isn't sent simply
+        // isn't rendered — the same rule the dashboard's fourth stat card follows.
+        ...(person
+          ? {}
+          : {
+              byStaff: [
+                {
+                  $group: {
+                    _id: '$createdBy.name',
+                    orders: { $sum: 1 },
+                    revenueCents: { $sum: { $subtract: ['$totalCents', { $ifNull: ['$refundedCents', 0] }] } },
+                  },
+                },
+                { $sort: { revenueCents: -1 } },
+              ],
+            }),
+
+        // One row per TEAM — only for the shop's own report, because a manager's view IS one
+        // team and an employee's is one person.
+        ...(scope === 'shop' && !person ? { byManager: byManagerPipeline(match) } : {}),
 
         // How the money arrived
         byPaymentMethod: [
@@ -177,12 +242,17 @@ export async function getReports(req, res) {
 
   res.json({
     range: { from, to },
+    // Whose report this is: the scope it was read with, and the one person it is about (or null
+    // for a whole team or shop). The page builds its heading from these rather than from a role.
+    scope,
+    person,
     summary: shapeSummary(report.summary[0]),
     // Every day in the range, including the quiet ones — a chart with gaps lies about the shape
     daily: fillDays(from, to, report.daily),
     topProducts: report.topProducts.map(({ _id, ...row }) => ({ productId: _id, ...row })),
     byCategory: report.byCategory.map(({ _id, ...row }) => ({ category: _id, ...row })),
-    byStaff: report.byStaff.map(({ _id, ...row }) => ({ name: _id, ...row })),
+    ...(report.byStaff ? { byStaff: report.byStaff.map(({ _id, ...row }) => ({ name: _id, ...row })) } : {}),
+    ...(report.byManager ? { byManager: report.byManager } : {}),
     byPaymentMethod: report.byPaymentMethod.map(({ _id, ...row }) => ({ method: _id, ...row })),
   })
 }
@@ -229,17 +299,60 @@ const dailyGroup = {
   itemsSold: { $sum: { $subtract: ['$itemCount', { $ifNull: ['$returnedCount', 0] }] } },
 }
 
+// ----- THE TWO NUMBERS THAT AREN'T ABOUT ORDERS (Phase 25) -----
+// A week has a second half to it: not only "what did we sell", but "who did we meet".
+//
+//   newCustomers — customer RECORDS written down during the week (models/Customer.js). A
+//                   record is something a person sat down and typed, which is exactly why it is
+//                   the honest measure of "somebody new was taken on" — unlike an order, which
+//                   a stranger can place without anybody learning anything about them.
+//   leadsWon     — people whose FIRST order fell in this week. Phase 23 decided that a lead is
+//                   won by ordering something, not by being told so, and this is the same rule
+//                   read as a date: a lead is won on the day of their first order. Nothing is
+//                   stored for it, so a cancelled first order quietly un-wins them — which is
+//                   the behaviour anybody would expect, and impossible with a saved flag.
+//
+// Both are scoped by the record's OWNER rather than by who took the order: these are numbers
+// about looking after people, and that is what `owner` means (Phase 23). `staff` is null for an
+// admin, which as always means "don't filter".
+async function peopleOfWeek(staff, week) {
+  const ownerFilter = staff ? { owner: { $in: staff.map((member) => member._id) } } : {}
+
+  const [newCustomers, emails] = await Promise.all([
+    Customer.countDocuments({ ...ownerFilter, createdAt: { $gte: week.start, $lt: week.end } }),
+    // Whose first order might count for me. A shop has hundreds of records, not millions, so
+    // one list of emails is the honest shape for this — the same decision `scopedBusiness`
+    // makes for the Orders list.
+    Customer.distinct('email', ownerFilter),
+  ])
+
+  // The FIRST order per customer, then "did that first one fall in this week?". Asked in that
+  // order on purpose: filtering the orders to the week first and counting what is left would
+  // count a regular who happens to have bought something this week as newly won.
+  const [won] = await Order.aggregate([
+    { $match: { status: { $ne: 'cancelled' }, 'customer.email': { $in: emails } } },
+    { $group: { _id: '$customer.email', firstOrderAt: { $min: '$createdAt' } } },
+    { $match: { firstOrderAt: { $gte: week.start, $lt: week.end } } },
+    { $count: 'leadsWon' },
+  ])
+
+  return { newCustomers, leadsWon: won?.leadsWon ?? 0 }
+}
+
 export async function getWeeklyReport(req, res) {
   // An unknown or impossible week ("2026-W53" in a 52-week year) is a 400 from weekInfo
   const week = weekInfo(req.valid.query.week ?? currentWeekKey())
   const before = weekInfo(week.previous)
+
+  // ...and whose week it is (Phase 24), the same question the rest of Reports asks
+  const { scope, staff, person, filter } = await resolvePerson(req.user, req.valid.query.person)
 
   // ONE trip for BOTH weeks: the match below covers the fortnight ending with this week, and
   // each facet then narrows to the week it is about. (The Reports page asks its endpoint twice
   // instead, because there the period is anything the user types; a calendar week always has
   // exactly one week before it, so it can come back in the same answer.)
   const [report] = await Order.aggregate([
-    { $match: { status: { $ne: 'cancelled' }, createdAt: { $gte: before.start, $lt: week.end } } },
+    { $match: { status: { $ne: 'cancelled' }, createdAt: { $gte: before.start, $lt: week.end }, ...filter } },
     {
       $facet: {
         summary: [inWeek(week), { $group: summaryGroup }],
@@ -268,17 +381,22 @@ export async function getWeeklyReport(req, res) {
 
         // Who was on the till. The NAME is grouped on, not the id: it's the copy stored on the
         // order, so it still reads correctly after somebody's account is deleted.
-        byStaff: [
-          inWeek(week),
-          {
-            $group: {
-              _id: '$createdBy.name',
-              orders: { $sum: 1 },
-              revenueCents: { $sum: { $subtract: ['$totalCents', { $ifNull: ['$refundedCents', 0] }] } },
-            },
-          },
-          { $sort: { revenueCents: -1 } },
-        ],
+        // Left out for one person's week, like the Reports page's own table.
+        ...(person
+          ? {}
+          : {
+              byStaff: [
+                inWeek(week),
+                {
+                  $group: {
+                    _id: '$createdBy.name',
+                    orders: { $sum: 1 },
+                    revenueCents: { $sum: { $subtract: ['$totalCents', { $ifNull: ['$refundedCents', 0] }] } },
+                  },
+                },
+                { $sort: { revenueCents: -1 } },
+              ],
+            }),
 
         // Money per category. Order lines don't store the category (a receipt doesn't need
         // one), so $lookup fetches it from the product.
@@ -306,7 +424,14 @@ export async function getWeeklyReport(req, res) {
     ? await Product.countDocuments({ isActive: true, ...runningLowFilter })
     : undefined
 
+  // The people side of both weeks (Phase 25), so the page can compare them exactly as it
+  // compares the money. `staff` is the people whose customers count — one person's when the
+  // report was narrowed with `?person=`.
+  const [people, peopleBefore] = await Promise.all([peopleOfWeek(staff, week), peopleOfWeek(staff, before)])
+
   res.json({
+    scope,
+    person,
     // `start` and `end` are Date objects for the pipeline; the API sends the days as text
     week: {
       key: week.key,
@@ -320,13 +445,21 @@ export async function getWeeklyReport(req, res) {
       hasNext: week.hasNext,
     },
     summary: shapeSummary(report.summary[0]),
+    // Who we met this week, beside what we sold (Phase 25)
+    people,
     // The week before, for the comparison. Not a percentage: the browser works those out for
     // its own cards, and sending both numbers means nothing has to be taken on trust.
-    previous: { week: before.key, from: before.from, to: before.to, summary: shapeSummary(report.previous[0]) },
+    previous: {
+      week: before.key,
+      from: before.from,
+      to: before.to,
+      summary: shapeSummary(report.previous[0]),
+      people: peopleBefore,
+    },
     // All seven days, including the closed ones — a chart with gaps lies about the shape
     daily: fillDays(week.from, week.to, report.daily, ['orders', 'revenueCents', 'itemsSold']),
     topProducts: report.topProducts.map(({ _id, ...row }) => ({ productId: _id, ...row })),
-    byStaff: report.byStaff.map(({ _id, ...row }) => ({ name: _id, ...row })),
+    ...(report.byStaff ? { byStaff: report.byStaff.map(({ _id, ...row }) => ({ name: _id, ...row })) } : {}),
     byCategory: report.byCategory.map(({ _id, ...row }) => ({ category: _id, ...row })),
     ...(needsReorder === undefined ? {} : { needsReorder }),
   })
@@ -345,7 +478,11 @@ export async function exportOrders(req, res) {
   // Cancelled orders are INCLUDED here unless filtered out: an accountant wants to see them
   if (status) filter.status = status
 
-  const orders = await Order.find(filter).sort({ createdAt: -1 }).limit(CSV_LIMIT)
+  // The same scope as the Orders list (Phase 24), so a file can never show more than the page
+  // it mirrors: a manager's file is their team's orders and their customers'.
+  const { filter: scopeFilter } = await scopedBusiness(req.user)
+
+  const orders = await Order.find({ ...filter, ...scopeFilter }).sort({ createdAt: -1 }).limit(CSV_LIMIT)
 
   const csv = toCsv(orders, [
     { header: 'Order', value: (order) => order.orderNumber },
@@ -402,7 +539,10 @@ export async function exportProducts(req, res) {
 // The same grouping as GET /customers: a customer IS all the orders with one email address.
 export async function exportCustomers(req, res) {
   const { from, to } = req.valid.query
-  const match = { 'customer.email': { $ne: '' } }
+  // Scoped like the Orders list it is built from (Phase 24): a manager's file holds the
+  // customers their team has served, not the shop's whole address book.
+  const { filter: scopeFilter } = await scopedBusiness(req.user)
+  const match = { 'customer.email': { $ne: '' }, ...scopeFilter }
   const range = dateRangeFilter(from, to)
   if (range) match.createdAt = range
 
@@ -447,9 +587,11 @@ export async function exportCustomers(req, res) {
 // into a spreadsheet actually wants. Seven rows, so there is nothing to cap.
 export async function exportWeekly(req, res) {
   const week = weekInfo(req.valid.query.week ?? currentWeekKey())
+  // The same week, for the same people, as the page itself (Phase 24)
+  const { filter } = await resolvePerson(req.user, req.valid.query.person)
 
   const rows = await Order.aggregate([
-    { $match: { status: { $ne: 'cancelled' }, createdAt: { $gte: week.start, $lt: week.end } } },
+    { $match: { status: { $ne: 'cancelled' }, createdAt: { $gte: week.start, $lt: week.end }, ...filter } },
     { $group: dailyGroup },
     { $sort: { _id: 1 } },
   ])

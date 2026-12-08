@@ -2,8 +2,11 @@ import { useState } from 'react'
 import Modal from './Modal'
 import FormField from './FormField'
 import { createCustomer, updateCustomer } from '../api/customers'
+import { getUsers } from '../api/users'
+import { useAuth } from '../context/AuthContext'
+import { usePagedList } from '../hooks/usePagedList'
 import { emptyAddress } from '../utils/address'
-import { customerSourceLabels } from '../utils/customers'
+import { customerSourceLabels, customerStageLabels, choosableStages } from '../utils/customers'
 import './CustomerFormModal.css'
 
 // The pop-up for WRITING A CUSTOMER DOWN, or editing what we know about them.
@@ -24,7 +27,21 @@ import './CustomerFormModal.css'
 //                             is only a starting point, since the record is allowed to correct it.
 //  - onSaved(record), onClose()
 function CustomerFormModal({ record, knownEmail, knownName, onSaved, onClose }) {
+  const { can, user } = useAuth()
   const isNew = !record
+
+  // Who should look after them (Phase 23). Only asked when the record is NEW and only of the
+  // people who may hand work out at all — everybody else owns what they write down, which is
+  // what the server does with no `ownerId`. Changing it afterwards is the Assign button, not a
+  // field here, because that is a different act (and a different log entry).
+  const canChooseOwner = isNew && can('assign_customers')
+  const { data: staff } = usePagedList(getUsers, {
+    status: 'active',
+    sort: 'name',
+    order: 'asc',
+    page: 1,
+    limit: canChooseOwner ? 100 : 1,
+  })
 
   const [form, setForm] = useState(() => ({
     name: record?.name ?? knownName ?? '',
@@ -32,7 +49,10 @@ function CustomerFormModal({ record, knownEmail, knownName, onSaved, onClose }) 
     phone: record?.phone ?? '',
     company: record?.company ?? '',
     source: record?.source ?? 'other',
+    stage: record?.stage ?? 'new',
     notes: record?.notes ?? '',
+    // Mine unless I say otherwise — the same default the server applies
+    ownerId: user.id,
     // ...spread over the empty one so every input always has a value, even for a record
     // saved before a field existed
     address: { ...emptyAddress, ...record?.address },
@@ -58,14 +78,21 @@ function CustomerFormModal({ record, knownEmail, knownName, onSaved, onClose }) 
     setIsSaving(true)
     try {
       if (isNew) {
-        onSaved(await createCustomer(form))
+        // `ownerId` is only sent by somebody who may hand work out; for everybody else the
+        // server's own default (you) is the right answer, and sending it would be noise.
+        const fields = { ...form }
+        if (!canChooseOwner) delete fields.ownerId
+        onSaved(await createCustomer(fields))
       } else {
         // Everything except the email, which can't change — listed field by field rather
         // than "the form minus the email", so adding a field to the form can never
         // accidentally start sending something the server refuses. The whole address goes
         // together: the server replaces all five parts at once, so a part left out is cleared.
-        const { name, phone, company, source, notes, address } = form
-        onSaved(await updateCustomer(record.id, { name, phone, company, source, notes, address }))
+        const { name, phone, company, source, stage, notes, address } = form
+        // No `ownerId`: the server refuses it here on purpose and points at Assign instead.
+        // A customer who has ordered IS won, so their stored stage is left alone.
+        const changes = { name, phone, company, source, notes, address }
+        onSaved(await updateCustomer(record.id, { ...changes, stage }))
       }
       onClose()
     } catch (error) {
@@ -136,6 +163,36 @@ function CustomerFormModal({ record, knownEmail, knownName, onSaved, onClose }) 
             ))}
           </select>
         </FormField>
+
+        <div className="form-row">
+          <FormField
+            label="Stage"
+            error={errors.stage}
+            hint="How far they have got. Their first order makes them a customer on its own."
+          >
+            <select className="input" name="stage" value={form.stage} onChange={handleChange}>
+              {choosableStages.map((value) => (
+                <option key={value} value={value}>
+                  {customerStageLabels[value]}
+                </option>
+              ))}
+            </select>
+          </FormField>
+
+          {/* Only admins and managers see this. An employee's new customer is their own, which
+              is also what the server decides when no owner is sent. */}
+          {canChooseOwner && (
+            <FormField label="Looked after by" error={errors.ownerId} hint="They will be told about it">
+              <select className="input" name="ownerId" value={form.ownerId} onChange={handleChange}>
+                {staff?.items.map((person) => (
+                  <option key={person.id} value={person.id}>
+                    {person.name} ({person.role})
+                  </option>
+                )) ?? <option value={user.id}>{user.name}</option>}
+              </select>
+            </FormField>
+          )}
+        </div>
 
         <div className="form-section">
           <h3 className="customer-form-heading">Address</h3>

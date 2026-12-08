@@ -1,5 +1,6 @@
 import { formatMoney } from './money'
 import { returnReasonLabels } from './orders'
+import { customerStatusLabels } from './customers'
 
 // Turns one notification into words for people. The server sends DATA
 // ({ kind: 'low_stock', name: 'Mini PC', stock: 2, reorderLevel: 5 }) and the wording lives
@@ -45,6 +46,42 @@ export function describeNotification(item) {
         // "0 lefts". The count is of a thing the sentence never names.
         detail: `${item.sku} · ${item.stock === 0 ? 'none left' : `${item.stock} left`} · reorder level ${item.reorderLevel}`,
         link: `/products?search=${encodeURIComponent(item.sku)}`,
+      }
+
+    // "Max assigned you a lead: Priya Shah" (Phase 23). The only kind that is about YOU rather
+    // than about the shop: somebody has handed you a piece of work.
+    case 'customer_assigned': {
+      const what = (customerStatusLabels[item.status] ?? item.status).toLowerCase()
+      return {
+        icon: '🤝',
+        text: `${item.actorName} assigned you a ${what}: ${item.name}`,
+        detail: item.email,
+        // A customer has no id in the URL — their email is their identity — so the link
+        // searches for them, the same trick the order links use.
+        link: `/customers?search=${encodeURIComponent(item.email)}`,
+      }
+    }
+
+    // "Ella Employee's week is waiting for you" (Phase 25). A manager's half of the weekly
+    // report: somebody has written their week up and nobody has replied yet.
+    case 'report_submitted':
+      return {
+        icon: '📝',
+        text: `${item.actorName} submitted their week`,
+        detail: `${item.week} · waiting for a reply`,
+        // The reports live on the weekly report page, under the week they are about — so the
+        // link carries the week rather than the report's id.
+        link: `/reports/weekly?week=${encodeURIComponent(item.week)}`,
+      }
+
+    // ...and the other half: your own week has been read. This is the one that makes writing
+    // the thing feel like talking to somebody.
+    case 'report_reviewed':
+      return {
+        icon: '✅',
+        text: `${item.actorName} read your week`,
+        detail: item.comment ? `${item.week} · “${item.comment}”` : item.week,
+        link: `/reports/weekly?week=${encodeURIComponent(item.week)}`,
       }
 
     // A kind this version of the client has never heard of (a newer server, an older browser

@@ -17,6 +17,21 @@ export const customerSourceLabels = {
 // Customer = has ordered at least once. Lead = written down, hasn't bought anything yet.
 export const customerStatusLabels = { customer: 'Customer', lead: 'Lead' }
 
+// How far a lead has got (Phase 23). In the order they happen, which is the order the
+// drop-downs show them in.
+export const customerStageLabels = {
+  new: 'New',
+  contacted: 'Contacted',
+  interested: 'Interested',
+  won: 'Won',
+  lost: 'Lost',
+}
+
+// The four a person can actually CHOOSE. `won` is missing on purpose: it is what having an order
+// means, not something anybody ticks, and the server refuses it (API.md, section 10). Keeping
+// the two lists apart here is what stops a dropdown from offering a value that always fails.
+export const choosableStages = Object.keys(customerStageLabels).filter((stage) => stage !== 'won')
+
 // The one-line summary under a customer's name on the list and in the pop-up:
 //   "Customer · 7 orders" / "Lead · Referral" / "Customer · 1 order · Blake Joinery"
 export function describeCustomer(customer) {
@@ -25,7 +40,8 @@ export function describeCustomer(customer) {
   if (customer.orderCount > 0) {
     parts.push(`${customer.orderCount} ${customer.orderCount === 1 ? 'order' : 'orders'}`)
   } else if (customer.record) {
-    // A lead has no orders to describe, so say how we met them instead
+    // A lead has no orders to describe, so say how far they have got and how we met them
+    parts.push(customerStageLabels[customer.stage] ?? customer.stage)
     parts.push(customerSourceLabels[customer.record.source] ?? customer.record.source)
   }
 

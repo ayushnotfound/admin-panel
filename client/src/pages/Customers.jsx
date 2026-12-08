@@ -12,6 +12,7 @@ import { getCustomers } from '../api/customers'
 import { downloadCustomersCsv } from '../api/reports'
 import { formatMoney } from '../utils/money'
 import { nextSort } from '../utils/sorting'
+import { customerStageLabels } from '../utils/customers'
 
 const PAGE_SIZE = 10
 
@@ -21,6 +22,10 @@ const columns = [
   { key: 'orderCount', label: 'Orders', sortable: true, firstOrder: 'desc', numeric: true },
   { key: 'spentCents', label: 'Spent', sortable: true, firstOrder: 'desc', numeric: true },
   { key: 'lastOrderAt', label: 'Last order', sortable: true, firstOrder: 'desc' },
+  // Not sortable: `owner` is a LINK to a user, resolved to a name only for the rows on this
+  // page (the server looks up twenty, not everybody), and you can't sort by something the
+  // database hasn't worked out yet. The owner filter beside the search does that job instead.
+  { key: 'owner', label: 'Owner' },
   { key: 'createdAt', label: 'Added', sortable: true, firstOrder: 'desc' },
 ]
 
@@ -33,8 +38,14 @@ const formatDate = (iso) => (iso ? new Intl.DateTimeFormat(undefined, { dateStyl
 //     record at all until somebody writes one;
 //   * a RECORD somebody typed in. A record with no orders yet is a LEAD, which is how a person
 //     we have only spoken to gets onto this page in the first place.
-// Most rows are both. Writing a record down (or editing one) needs `manage_customers`, which
-// employees have too — the person at the counter is the one who hears the new phone number.
+// Most rows are both. Writing a record down (or editing one) needs `manage_own_customers`,
+// which employees have too — the person at the counter is the one who hears the new phone
+// number.
+//
+// WHICH customers are here is the server's decision and not a filter on this page (Phase 23):
+// an employee gets the people they own or have served, a manager their team's, an admin
+// everybody's. So there is no "only mine" switch to forget to apply — for an employee, mine is
+// all there is. The Owner filter only narrows what already arrived.
 function Customers() {
   const { can } = useAuth()
 
@@ -42,12 +53,16 @@ function Customers() {
   const [search, setSearch] = useState('')
   const debouncedSearch = useDebouncedValue(search.trim())
   const [status, setStatus] = useState('') // '' = everyone, 'customer' = has ordered, 'lead' = hasn't
+  const [stage, setStage] = useState('') // how far a lead has got; '' = any
+  const [owner, setOwner] = useState('') // '' = everybody I may see, 'me' = my own
   const [sort, setSort] = useState({ key: 'lastOrderAt', order: 'desc' })
   const [page, setPage] = useState(1)
 
   const { data, isLoading, error, reload } = usePagedList(getCustomers, {
     search: debouncedSearch,
     status,
+    stage,
+    owner,
     sort: sort.key,
     order: sort.order,
     page,
@@ -68,12 +83,24 @@ function Customers() {
     setPage(1)
   }
 
+  const handleStage = (event) => {
+    setStage(event.target.value)
+    setPage(1)
+  }
+
+  const handleOwner = (event) => {
+    setOwner(event.target.value)
+    setPage(1)
+  }
+
   // A brand-new record is a lead, and a lead has no last order — so the default sort would put
   // it on the very last page, which looks exactly like nothing happened. Searching for its
   // email puts it on screen, and the search box says why only that one row is left.
   const handleAdded = (record) => {
     setSearch(record.email)
     setStatus('')
+    setStage('')
+    setOwner('')
     setPage(1)
     reload()
   }
@@ -89,11 +116,15 @@ function Customers() {
 
   const emptyMessage = search
     ? 'No customers match this search.'
-    : status === 'lead'
-      ? 'No leads yet. Add somebody you have spoken to but who hasn’t bought anything.'
-      : status === 'customer'
-        ? 'Nobody has ordered yet.'
-        : 'No customers yet. They appear with their first order — or add one you have spoken to.'
+    : stage
+      ? `No customers at the ${(customerStageLabels[stage] ?? stage).toLowerCase()} stage.`
+      : owner === 'me'
+        ? 'None of these are yours yet.'
+        : status === 'lead'
+          ? 'No leads yet. Add somebody you have spoken to but who hasn’t bought anything.'
+          : status === 'customer'
+            ? 'Nobody has ordered yet.'
+            : 'No customers yet. They appear with their first order — or add one you have spoken to.'
 
   return (
     <div className="card">
@@ -123,9 +154,26 @@ function Customers() {
             <option value="customer">Customers</option>
             <option value="lead">Leads</option>
           </select>
+          <select className="input list-select" value={stage} onChange={handleStage} aria-label="Filter by stage">
+            <option value="">Any stage</option>
+            {Object.entries(customerStageLabels).map(([value, label]) => (
+              <option key={value} value={value}>
+                {label}
+              </option>
+            ))}
+          </select>
+          {/* "Mine" only means something when there is somebody else's to tell it apart from.
+              An employee's page is already only theirs, so the server deciding the scope is
+              also what decides whether this is worth showing. */}
+          {can('assign_customers') && (
+            <select className="input list-select" value={owner} onChange={handleOwner} aria-label="Filter by owner">
+              <option value="">Anyone's</option>
+              <option value="me">Mine</option>
+            </select>
+          )}
           {/* The file holds every customer, not just the ones matching the search */}
           <ExportButton download={downloadCustomersCsv} params={{}} label="Export all" />
-          {can('manage_customers') && (
+          {can('manage_own_customers') && (
             <button className="btn btn-primary" onClick={() => setIsAdding(true)}>
               Add customer
             </button>
@@ -164,7 +212,14 @@ function Customers() {
                     {customer.name}
                     {/* Only leads are marked. "Customer" is the normal case, and a badge on
                         every single row would just be noise. */}
-                    {customer.status === 'lead' && <span className="badge badge-info cell-badge">Lead</span>}
+                    {/* Only leads are marked, and the badge says how far they have got — which
+                        is the thing somebody scanning a list of leads actually wants. A
+                        customer's stage is always "Won", so a badge on every row would be noise. */}
+                    {customer.status === 'lead' && (
+                      <span className="badge badge-info cell-badge">
+                        Lead · {customerStageLabels[customer.stage] ?? customer.stage}
+                      </span>
+                    )}
                   </span>
                   <span className="cell-sub">
                     {customer.email}
@@ -175,6 +230,9 @@ function Customers() {
                 <td className="num">{customer.orderCount}</td>
                 <td className="num">{customer.orderCount > 0 ? formatMoney(customer.spentCents) : '—'}</td>
                 <td>{formatDate(customer.lastOrderAt)}</td>
+                {/* Nobody owns somebody known only from their orders — there is no record to
+                    own. The dash is the honest answer, and Assign in the pop-up fixes it. */}
+                <td>{customer.owner?.name ?? '—'}</td>
                 {/* "Added" is when the RECORD was written down. Somebody known only from their
                     orders has none — which is exactly what the dash says. */}
                 <td>{formatDate(customer.record?.createdAt)}</td>

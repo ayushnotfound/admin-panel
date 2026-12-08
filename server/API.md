@@ -50,7 +50,8 @@ Every error has the same shape:
 | `403` | Logged in, but not allowed | a viewer tries to add a product, a temporary password must be changed first |
 | `404` | Doesn't exist | unknown id or route |
 | `409` | Conflicts with the current data | email already used, not enough stock, last admin |
-| `413` | Request body too large | over 100 kB |
+| `413` | Request body too large | over 100 kB — or over **32 kB** for a webhook body (section 18) |
+| `422` | Understood, but unusable | a webhook payload that can't become a lead, e.g. no email anywhere in it (section 18) |
 | `429` | Too many tries | 10 failed logins in 15 minutes |
 | `500` | Bug on the server | (details are logged on the server, never sent) |
 
@@ -83,14 +84,17 @@ There are 3 roles, ranked from lowest to highest: **employee (1) < manager (2) <
 | `update_orders` | Move an order forward (pending → paid → shipped → delivered) | ✅ | ✅ | ✅ |
 | `cancel_orders` | Cancel an order (puts the stock back) | ✅ | ✅ | |
 | `manage_returns` | Take a return on a delivered order and refund it | ✅ | ✅ | |
-| `manage_customers` | Add, edit & delete customer **records** (section 10) | ✅ | ✅ | ✅ |
+| `manage_own_customers` | Add, edit & delete the customer **records in your scope** (section 10) | ✅ | ✅ | ✅ |
+| `assign_customers` | Hand a customer or a lead to somebody else (section 10) | ✅ | ✅ | |
 | `manage_discounts` | Create & edit discount codes | ✅ | ✅ | |
+| `review_reports` | Read a colleague's weekly report and reply to it (section 17) | ✅ | ✅ | |
 | `export_data` | Download the CSV exports | ✅ | ✅ | |
 | `view_users` | Users list | ✅ | ✅ | |
 | `manage_users` | Add / edit / deactivate users, reset passwords | ✅ | ✅ | |
 | `delete_users` | Delete a user permanently | ✅ | | |
 | `view_activity` | Activity log (who did what, and when) | ✅ | | |
 | `create_chat_groups` | Start a group chat (section 16) | ✅ | ✅ | |
+| `manage_integrations` | Connect external websites & apps that send us leads (section 18) | ✅ | | |
 | `manage_settings` | Settings page | ✅ | | |
 
 **Rules for managing users** (checked on the server):
@@ -537,15 +541,28 @@ A return never changes the `status`: a delivered order stays delivered — it ju
 
 **Status flow:** `pending → paid → shipped → delivered`. An order can also be `cancelled` while it is `pending` or `paid`. Cancelling **puts the stock back**. `delivered` and `cancelled` are final. **`nextStatuses`** lists the statuses the order may move to right now. The server decides this, so the app shows only the buttons that make sense, and only to people with the permission.
 
+### Whose orders you can see (Phase 24)
+
+An order is **yours** in either of two ways, and the list below is the two added together:
+
+1. **you took it** — `createdBy.id` is you (or, for a manager, somebody on their team);
+2. **it belongs to a customer you look after** — the order's `customer.email` matches a record whose `owner` (section 10) is you or somebody on your team.
+
+The second half is the one that is easy to forget and would be missed at once: somebody who walked in and gave an email may have been served by whichever colleague was free that day, and the person who looks after them is still the one who will be asked about the order. So the two scope questions in `utils/scope.js` are deliberately **different** — the lists and one-order endpoints ask *"whose business is this?"*, while the Dashboard and Reports ask the narrower *"whose work was this?"*, because a number that counted one order for two people would not add up.
+
+The same three scopes as everywhere else: an employee their own, a manager their team's, an admin the shop's. The scope is applied **inside the database query**, so no search term and no page size can reach past it, and `GET /orders` says which one it used in `scope`.
+
+**An order outside your scope is a `404`, word for word the same as an id that never existed** — on reading it *and* on every write below. A `403` would confirm the order exists, and "is there an order with this id?" is not a question another team's employee should be able to ask. (The same rule as a customer record out of scope, and as a chat you are not in.)
+
 ### `GET /orders`
 Permission: `view_orders`.
 
 Query: `search` (order number, customer name or email), `customerEmail` (exact match, ignoring capitals: one customer's orders, used by the Customers page), `status`, `returned` (`true` = only orders something came back from), `from` / `to` (`YYYY-MM-DD` in UTC, by creation date; `to` includes the whole day), `sort` (`createdAt` | `totalCents` | `orderNumber`, default `createdAt`), `order` (default `desc`, newest first), `page`, `limit`.
 
-`200` → list of orders.
+`200` → list of orders, plus **`scope`** (`own` | `team` | `shop`) so the page can say whose orders these are. `total` is scoped too — it is the number of orders *you* can see, not the shop's.
 
 ### `GET /orders/:id`
-Permission: `view_orders`. `200` → `{ "order": { ... } }`. `404` if not found.
+Permission: `view_orders`. `200` → `{ "order": { ... } }`. `404` if not found **or out of your scope** (see above).
 
 ### `POST /orders`
 Permission: `create_orders`.
@@ -630,7 +647,7 @@ Logs `order.returned` (section 11).
 ### `GET /dashboard`
 Permission: `view_reports`. Cancelled orders are left out of every number. Months are calendar months in UTC.
 
-**There are three dashboards behind this one endpoint** (Phase 21), and the **server** decides which one you get from who is asking — there is no parameter, so there is nothing to tamper with. It says which it chose in `scope`:
+**There are three dashboards behind this one endpoint** (Phase 21), and the **server** decides which one you get from who is asking — there is no parameter for it, so there is nothing to tamper with. It says which it chose in `scope`:
 
 | `scope` | Who gets it | What the numbers cover |
 |---|---|---|
@@ -640,11 +657,28 @@ Permission: `view_reports`. Cancelled orders are left out of every number. Month
 
 It is the **same pipeline** every time, with one extra `$match` on `createdBy.id` (`scopeFor` / `scopedOrders` in `utils/scope.js` — the same three-way split as `GET /team` and as the Users list's filter). An order belongs to a team through **who took it, looked up now**: move somebody to another team and their past orders move with them, because "how is my team doing" is a question about today. What is *not* scoped is `lowStock` — an empty shelf is the shop's problem, and the person who unpacks the delivery is usually the employee.
 
-The **Reports page (section 13) stays shop-wide for everybody**, on purpose: scoping the dashboard is about *relevance* when you open the app in the morning, not about hiding the shop's numbers (the Phase 16 decision — everyone may read them on screen, only `export_data` lets a file of them leave the building).
+Since **Phase 24** the Reports page (section 13), the Orders list (section 8) and the CSV files are scoped the same way, so this is now how the whole app works rather than one screen's idea. That changed the Phase 16 decision on purpose: *"everyone may read the shop's numbers"* became *"everyone may read **their own** numbers"*, because once an employee has their own customers (section 10) a shop-wide report is no longer the thing they came to read. `export_data` still decides who may take a **file** out of the building; the scope decides **whose rows** are in it.
+
+### One person instead of a whole scope: `?person=` (Phase 24)
+
+`GET /dashboard?person=<userId>` answers with that one person's numbers. Who you may ask about is the server's decision (`resolvePerson` in `utils/scope.js`), never the browser's:
+
+| Asking | May name | What happens otherwise |
+|---|---|---|
+| an **employee** | nobody | the parameter is **ignored** — their own world is one person already, and answering `403` to "show me my own numbers" would be a lie about what happened |
+| a **manager** | themselves, or somebody on their team | **`404 "Person not found"`** — not a `403`: "is there a user with this id?" is not a question another team may ask |
+| an **admin** | anybody who exists | `404` for an id that is nobody |
+
+The answer carries **`person`**: `{ id, name }` when the numbers are about one person, `null` when they cover a whole team or the shop. An employee's own dashboard always has one, because it always was one person's.
+
+`scope` stays the **asker's** (`team` for a manager looking at one of their employees) — narrowing doesn't demote anybody, and the page's wording is built from the scope.
+
+**The cards that describe a whole scope aren't sent for one person**: no `users`, no `teamSize` and no `team` table. A table with a single row that repeats the totals above it is not a table, and — the rule this app already follows — *a figure that isn't sent simply isn't drawn*.
 
 ```json
 {
   "scope": "team",
+  "person": null,
   "stats": {
     "revenueCents": { "value": 879414, "change": 43.3 },
     "orders":       { "value": 28,     "change": null },
@@ -679,14 +713,14 @@ A customer has **two halves**, and the API keeps them apart on purpose:
 | | Where it comes from | Who writes it |
 |---|---|---|
 | **The orders half** — `orderCount`, `spentCents`, `firstOrderAt`, `lastOrderAt` | Added up from the orders themselves, on every request. All orders with the same email address are one customer. | Nobody. It is worked out. |
-| **The record half** — `record`: company, address, how we met them, notes | The `customers` collection (Phase 20) | A person, through the endpoints below |
+| **The record half** — `record`: company, address, how we met them, notes, **who looks after them**, **which stage a lead has reached** | The `customers` collection (Phase 20, extended in Phase 23) | A person, through the endpoints below |
 
 Each half can be missing:
 
 - Somebody who bought something and gave an email appears here from their **first order**, with `record: null`. That was the whole of this page before Phase 20, and it still works exactly that way.
 - A record with **no orders yet** is a **lead** — somebody we have spoken to but who hasn't bought anything. A pile of receipts can't hold such a person, which is the reason the collection exists at all.
 
-So **`status` is not stored anywhere**: it is `orderCount > 0 ? "customer" : "lead"`, worked out per request. A stored status would be a second copy of something the orders already know, and a copy is a thing that can disagree with what it was copied from.
+So **`status` is not stored anywhere**: it is `orderCount > 0 ? "customer" : "lead"`, worked out per request. A stored status would be a second copy of something the orders already know, and a copy is a thing that can disagree with what it was copied from. **`stage` works the same way** — see below.
 
 ```json
 {
@@ -694,6 +728,8 @@ So **`status` is not stored anywhere**: it is `orderCount > 0 ? "customer" : "le
   "name": "Dr Sarah Lee",
   "phone": "+1 555 4821",
   "status": "customer",
+  "stage": "won",
+  "owner": { "id": "...", "name": "Ella Employee" },
   "orderCount": 7,
   "spentCents": 41286,
   "firstOrderAt": "2025-11-03T10:12:00.000Z",
@@ -706,6 +742,10 @@ So **`status` is not stored anywhere**: it is `orderCount > 0 ? "customer" : "le
     "company": "Lee Dental Practice",
     "address": { "line1": "14 Fairfax Street", "line2": "", "city": "Bristol", "postcode": "BS1 3DB", "country": "United Kingdom" },
     "source": "referral",
+    "stage": "new",
+    "owner": { "id": "...", "name": "Ella Employee" },
+    "assignedBy": { "id": "...", "name": "Max Manager" },
+    "assignedAt": "2026-10-28T08:15:00.000Z",
     "notes": "Prefers a call before delivery",
     "createdBy": { "id": "...", "name": "Ella Employee" },
     "createdAt": "2025-11-05T09:20:00.000Z",
@@ -719,15 +759,52 @@ So **`status` is not stored anywhere**: it is `orderCount > 0 ? "customer" : "le
 - `orderCount` counts every order, cancelled ones too. `spentCents` leaves cancelled orders out, like the dashboard.
 - `source` is one of `walk_in` | `referral` | `website` | `phone` | `other` (`CUSTOMER_SOURCES` in `models/Customer.js`). The **wording** lives in `client/src/utils/customers.js`, like the stock and return reasons.
 - `notes` are for colleagues: they are on no invoice and in no CSV export.
+- `owner` and `stage` are lifted to the top level beside `status`, so a list row needn't dig into `record`. Both are `null` for somebody known only from their orders — nobody has written them down, so nobody owns them yet.
+
+### Who looks after a customer: `owner` (Phase 23)
+
+`owner` is a **reference** — `ObjectId` → `User`, resolved to `{ id, name }` when it is read. That is the same deliberate exception as `User.manager` (section 2), and the opposite of the `createdBy` sitting right next to it:
+
+| Field | Shape | Why |
+|---|---|---|
+| `createdBy` | a **copy** of `{ id, name }` | "Written down by Ella Employee" is *history*. It must still read correctly after Ella's account is deleted. |
+| `owner` | a **reference** | "Ella looks after them" is a *current fact*. A copied name goes stale the day Ella is renamed, and the record would quietly claim something untrue. |
+
+A record always gets an owner when it is created: whoever wrote it down, unless an admin or a manager named somebody else (`ownerId` in the body). Records written **before** Phase 23 have none until `npm run migrate -w server -- assign-customer-owners` is run — see the README.
+
+### Which stage a lead has reached: `stage` (Phase 23)
+
+`new` → `contacted` → `interested`, or `lost`. Those four, and only those four, can be **stored** (`LEAD_STAGES` in `models/Customer.js`); the default for a new record is `new`.
+
+**`won` can never be typed in.** Sending it is a `400` — *"A lead is won by ordering something, not by being told so."* — the same way a discount code refuses to be renamed. The stage you read back is `orderCount > 0 ? "won" : stage`, worked out per request, exactly as `status` is. So:
+
+- their **first order** turns a lead into a `customer` at stage `won`, with **nothing written** to the record and nothing to migrate — the orders already said so;
+- cancel that order and they are a lead again at the stage they had, because the stored value was never overwritten;
+- "leads won this week" has one honest meaning: the people whose **first order** fell in that week.
+
+### Who can see whom (Phase 23)
+
+The same three scopes as the dashboard (`scopeFor` in `utils/scope.js`): `own`, `team`, `shop`. A customer is in your scope when **either half** of them is:
+
+1. **you own the record** (a manager: anybody on their team owns it; an admin: everybody), **or**
+2. **your scope took one of their orders**.
+
+The second half is what keeps the page honest: somebody who walked in, gave an email and bought something has no record and so no owner at all, and without rule 2 they would drop off the page of the very person who served them.
+
+The filter is applied **inside the aggregation**, so no search term and no page size can reach past it, and `ordersWithoutEmail` is counted within your scope too.
+
+**A record outside your scope is a `404`, not a `403`**, on every write endpoint below. A 403 would confirm that a record with that id exists, and whose customers another team has is not a question this app answers.
 
 ### `GET /customers`
-Permission: `view_orders`. The page shows nothing the Orders list doesn't already show to the same people, so **seeing** customers has no permission of its own.
+Permission: `view_orders`. The page shows nothing the Orders list doesn't already show to the same people, so **seeing** customers has no permission of its own — what you see is decided by your scope, not by a permission.
 
-Query: `search` (name or email, contains — it finds leads too), `email` (exact match, ignoring capitals: at most one customer, with their record), `status` (`lead` | `customer`), `sort` (`name` | `orderCount` | `spentCents` | `lastOrderAt` | `createdAt`, default `lastOrderAt`), `order` (default `desc`), `page`, `limit`.
+Query: `search` (name or email, contains — it finds leads too), `email` (exact match, ignoring capitals: at most one customer, with their record), `status` (`lead` | `customer`), `stage` (`new` | `contacted` | `interested` | `won` | `lost`), `owner` (a user id, or `me`), `sort` (`name` | `orderCount` | `spentCents` | `lastOrderAt` | `createdAt`, default `lastOrderAt`), `order` (default `desc`), `page`, `limit`.
 
 `createdAt` is when the **record** was written down (`null` for somebody known only from their orders). A lead has no `lastOrderAt`, so under the default sort leads come **after** everybody who has ordered.
 
-`200` → a list of customers, plus `ordersWithoutEmail`: how many orders (in the whole shop, not just this search) have no email and so aren't counted for any customer.
+`owner` narrows *within* your scope; it never widens it. An employee asking for somebody else's customers gets an empty page rather than an error — they asked a question about a world they can't see.
+
+`200` → a list of customers, plus `ordersWithoutEmail`: how many orders **in your scope** have no email and so aren't counted for any customer.
 
 ```json
 { "items": [ { "email": "...", "...": "..." } ], "total": 102, "page": 1, "pages": 6, "limit": 20, "ordersWithoutEmail": 81 }
@@ -736,23 +813,39 @@ Query: `search` (name or email, contains — it finds leads too), `email` (exact
 To list one customer's orders, use `GET /orders?customerEmail=...`.
 
 ### `POST /customers`
-Permission: **`manage_customers`** (admins, managers **and employees** — the person at the counter is the one who hears "my new number is…", and who writes down somebody who hasn't bought anything yet).
+Permission: **`manage_own_customers`** (admins, managers **and employees** — the person at the counter is the one who hears "my new number is…", and who writes down somebody who hasn't bought anything yet).
 
-Body: `name` and `email` are required; `phone`, `company`, `source`, `notes` and `address` (five optional parts) are not. The email is trimmed and lower-cased, so it can meet the copy on an order.
+Body: `name` and `email` are required; `phone`, `company`, `source`, `stage`, `notes`, `address` (five optional parts) and `ownerId` are not. The email is trimmed and lower-cased, so it can meet the copy on an order.
+
+- `stage` must be one of the four storable ones (`won` is a `400`).
+- `ownerId` needs **`assign_customers`**; without it the owner is **you**. An admin may name anybody active, a manager only their own team or themselves (a `400` on `ownerId` otherwise).
 
 `201` → `{ customer }` (the record). A second record for the same email is a **`409`** with `errors.email`: two records for one person would both claim their orders.
 
 Nothing else in the app creates a record. Placing an order for a new email address does **not** write one — an order already carries its own copy of the customer, and a record is something a person decides to keep.
 
 ### `PATCH /customers/:id`
-Permission: `manage_customers`. Everything optional — send only what changes. `address` replaces **the whole address** (all five parts together), so a part left out is cleared, exactly like an order's shipping address.
+Permission: `manage_own_customers`, and the record must be **in your scope** (`404` otherwise). Everything optional — send only what changes. `address` replaces **the whole address** (all five parts together), so a part left out is cleared, exactly like an order's shipping address.
 
 **The email can't be changed** — `400` `"An email can't be changed: it's what joins the record to their orders. Add a new record instead."` It is the only thing joining the record to the orders, and changing it here wouldn't move them; it would quietly cut the record loose. (Like a discount code, which can't be renamed.)
 
+**The owner can't be changed here either** — `400`, pointing at `/assign` below. Handing somebody over is a different act from correcting their phone number: it moves work between people, it needs `assign_customers`, and it is worth its own line in the activity log.
+
+Moving the stage writes a `customer.stage_changed` entry rather than a `customer.updated` one, so "who worked this lead, and when" reads as its own story in the log.
+
 `200` → `{ customer }`.
 
+### `POST /customers/:id/assign`
+Permission: **`assign_customers`** (admins and managers). Body: `{ "ownerId": "..." }`.
+
+The record must be in your scope (`404`), and so must the person you hand it to: an admin may assign to anybody active, a **manager only to their own team or themselves** (`400` on `ownerId`). Assigning somebody the owner they already have changes nothing and writes no log entry.
+
+The record keeps **`assignedBy`** (a copy of `{ id, name }`, like `createdBy` — it is history) and **`assignedAt`**. Those two are what let the notification bell say *"Max assigned you a lead: Priya Shah"* with **no stored notification at all** (section 15): "who handed this to me, and when" is a fact about the record itself, not a copy of one.
+
+`200` → `{ customer }`. Logs `customer.assigned` with the two people's **names**.
+
 ### `DELETE /customers/:id`
-Permission: `manage_customers`. `204` → nothing.
+Permission: `manage_own_customers`, and the record must be **in your scope** (`404` otherwise). `204` → nothing.
 
 This deletes the **record**, not the customer. The orders are untouched, so somebody who has bought something stays on the page, worked out from their orders again, as before Phase 20. A lead has no orders, so their row really does disappear — there was nothing else to them.
 
@@ -799,20 +892,31 @@ Every change made through the API leaves an **entry**: who did what, to what, an
 | `orders` | `order.returned` | the order | `refundedCents` and `returnedCount` (the running totals, from → to, so one return's amount is the difference), then `reason`, `restocked` and, if one was typed, `note` (from `null`) |
 | `customers` | `customer.created` | the record (`label` = the customer's name) | `email`, `source` (from `null`) |
 | `customers` | `customer.updated` | the record | any of `name`, `phone`, `company`, `source`, `notes`, and `address` as one readable line |
+| `customers` | `customer.stage_changed` | the record | `stage` (e.g. `new` → `contacted`) |
+| `customers` | `customer.assigned` | the record | `owner` (the two people's **names**, `null` when nobody owned them) |
 | `customers` | `customer.deleted` | the record (copied before deleting) | none |
 | `account` | `account.signed_in` | yourself | none |
 | `account` | `account.password_changed` | yourself | none |
 | `account` | `account.profile_updated` | yourself | `name` and/or `phone` |
+| `reports` | `weekly_report.submitted` | the week (`label` = `2026-W44`) | the three paragraphs (from `null`) |
+| `reports` | `weekly_report.updated` | the week | whichever paragraphs changed |
+| `reports` | `weekly_report.reviewed` | the week | `author` (the writer's **name**, like `customer.assigned`) |
 | `settings` | `settings.updated` | the shop details (`label` = "Store details") | any of `storeName`, `storeAddress`, `storeEmail`, `storePhone`, `invoiceFooter`, `taxRateBasisPoints`, `taxLabel` |
 | `discounts` | `discount.created` | the code (`label` = the code) | `type`, `value` (from `null`) |
 | `discounts` | `discount.updated` | the code | any of `description`, `type`, `value`, `minSubtotalCents`, `startsAt`, `endsAt`, `maxUses`, `isActive` |
+| `integrations` | `integration.created` | the integration (`label` = its name) | `platform`, `authMode` (from `null`) |
+| `integrations` | `integration.updated` | the integration | any of `name`, `platform`, `isActive`, `authMode`, `assignmentMode`, `onDuplicate`, `mapping` (the **number** of mapped fields, never the table itself) |
+| `integrations` | `integration.secret_regenerated` | the integration | none — never the key, not even its length |
+| `integrations` | `integration.deleted` | the integration (copied before deleting) | none |
+
+A **webhook delivery is not in this log**, and that is on purpose. Every entry here needs an `actor` — a real user id and a real name — because the whole question this log answers is *who did this*. A webhook has nobody: it is an unauthenticated POST from a machine in another building, and inventing an actor for it would break the promise every other line makes. So the split is by who acted: a **person** connecting, editing or deleting an integration is logged here; a **machine** delivering a lead is logged in that integration's own delivery log (section 18), which can also keep the payload and the outcome — things an activity entry has nowhere to put.
 
 Stock that changes **because of an order** (taken when it's created, put back when it's cancelled) isn't logged here: the order entry already explains it, and the product's stock history (section 7) shows every unit.
 
 ### `GET /activity`
 Permission: `view_activity` (admins only: the log also shows what every admin did).
 
-Query: `area` (`users` | `products` | `orders` | `customers` | `account` | `settings` | `discounts`), `search` (the person's name or the target's label, contains), `from` / `to` (`YYYY-MM-DD` in UTC; `to` includes the whole day), `page`, `limit`. Always newest first.
+Query: `area` (`users` | `products` | `orders` | `customers` | `account` | `reports` | `settings` | `discounts`), `search` (the person's name or the target's label, contains), `from` / `to` (`YYYY-MM-DD` in UTC; `to` includes the whole day), `page`, `limit`. Always newest first.
 
 `200` → a list of entries.
 
@@ -875,14 +979,24 @@ revenue = priceCents × sold
 
 That same subtraction gives the figure for one product, one category or the whole shop.
 
+### Whose numbers are in a report (Phase 24)
+
+The same three scopes as the Dashboard, from the same place (`utils/scope.js`): an employee's report covers **the orders they took**, a manager's **their team's**, an admin's **the shop's**. The permission and the scope answer two different questions — `view_reports` is *"may you open this page?"*, the scope is *"whose numbers are on it?"* — and **the CSV files follow the very same scope**, so a download can never be a way around the page.
+
+Reports ask the narrower of the two scope questions: *whose **work** was this?* An order counts for exactly one person, whoever took it, which is what makes the per-person rows add up to the team's total. (The Orders list asks the wider one — see section 8.)
+
+`?person=<userId>` narrows a report to one person, with exactly the rules the Dashboard's does (section 9): ignored for an employee, their own team for a manager, anybody for an admin, and **`404`, never `403`**, out of reach. It works on `GET /reports`, `GET /reports/weekly` and `GET /reports/weekly.csv`.
+
 ### `GET /reports`
 Permission: `view_reports` — the same as the Dashboard, because it answers the same kind of question.
 
-Query: `from` / `to` (`YYYY-MM-DD`, whole UTC days). Both default to **the last 30 days ending today**. `from` must be on or before `to`, and the range can cover at most **366 days** (a longer chart is unreadable, and a lot of rows to build).
+Query: `from` / `to` (`YYYY-MM-DD`, whole UTC days). Both default to **the last 30 days ending today**. `from` must be on or before `to`, and the range can cover at most **366 days** (a longer chart is unreadable, and a lot of rows to build). Plus `person` (above).
 
 ```json
 {
   "range": { "from": "2026-10-02", "to": "2026-10-31" },
+  "scope": "shop",
+  "person": null,
   "summary": {
     "orders": 68,
     "revenueCents": 412300,
@@ -898,6 +1012,7 @@ Query: `from` / `to` (`YYYY-MM-DD`, whole UTC days). Both default to **the last 
   "topProducts": [ { "productId": "...", "name": "Mini PC", "sku": "PC-MINI", "quantitySold": 4, "revenueCents": 179600 } ],
   "byCategory": [ { "category": "Computers", "quantitySold": 7, "revenueCents": 489300 } ],
   "byStaff": [ { "name": "Ella Employee", "orders": 31, "revenueCents": 198400 } ],
+  "byManager": [ { "name": "Max Manager", "orders": 44, "revenueCents": 281700 } ],
   "byPaymentMethod": [ { "method": "card", "orders": 40, "revenueCents": 254100 } ]
 }
 ```
@@ -906,7 +1021,8 @@ Query: `from` / `to` (`YYYY-MM-DD`, whole UTC days). Both default to **the last 
 - `discountCents` and `taxCents` are reported beside it, because tax isn't the shop's money to keep.
 - `daily` has **one row per day in the range**, quiet days included with zeros — a chart with gaps lies about the shape.
 - `topProducts` is the 10 products that brought in the most money. `byCategory` uses a `$lookup` on the products, because an order line doesn't store the category (a receipt doesn't need it); a product that no longer exists lands under `"Unknown"`.
-- `byStaff` groups on the **name copied onto the order**, so it still reads correctly after someone's account is deleted.
+- `byStaff` groups on the **name copied onto the order**, so it still reads correctly after someone's account is deleted. It is **absent** for one person's report (`?person=`, and an employee's own), because a one-row table only repeats the totals above it.
+- `byManager` is one row per **team**, and is sent **only** for the shop's own report (`scope: 'shop'` with no `person`) — a manager's view *is* one team and an employee's is one person. An order belongs to a team through the person who took it, **looked up now**: move somebody to another team and their past orders move with them, the same rule as `User.manager` (section 2) and the dashboard's scope. A manager's own sales land in their own team's row, an admin's in a row of their own.
 - An empty period answers `200` with zeros and empty lists — not an error.
 
 `400`: `errors.from` `"'from' must be on or before 'to'"`, `errors.to` `"A report can cover at most 366 days"`, or a date that isn't `YYYY-MM-DD`.
@@ -919,6 +1035,8 @@ Permission: **`export_data`** (admins and managers). Everyone can *see* these nu
 | `GET /reports/orders.csv` | `from`, `to`, `status` | order — subtotal, discount code, discount, tax and total, with its lines in one "Products" cell |
 | `GET /reports/products.csv` | `search`, `category`, `archived` | product (including a "Stock value" = stock × price) |
 | `GET /reports/customers.csv` | `from`, `to` | customer, grouped by email like section 10 (walk-ins without an email aren't customers) |
+
+`orders.csv` and `customers.csv` are **scoped** like the pages they mirror (above), so a manager's file holds their team's orders and the customers their team has served — not the shop's whole address book. `products.csv` is **not**: the shelves belong to the shop, not to anybody's work, the same decision as the dashboard's *Running low* card.
 
 Each answers with `Content-Type: text/csv` and `Content-Disposition: attachment; filename="orders-2026-10-31.csv"`, so the browser offers "Save as…". The filters are the same ones the matching list page uses, so **what you see is what you get**. Cancelled orders *are* in the orders file unless `status` filters them out: an accountant wants to see them. At most **5000 rows** per file.
 
@@ -934,20 +1052,24 @@ Permission: `view_reports`.
 
 The weekly report (Phase 22) answers the question a shop asks on a Monday morning: **"how did last week go, and was it better than the week before?"** — about a real **calendar week, Monday to Sunday** (`utils/weeks.js`), not about "the last 7 days", which on a Wednesday is half of one week and half of another.
 
-Query: `week`, as ISO 8601 writes it — `2026-W44`. Left out, you get **the week we are in**.
+Query: `week`, as ISO 8601 writes it — `2026-W44`. Left out, you get **the week we are in**. Plus `person` (above).
 
 **Nothing is stored.** The week is worked out from the orders each time it is asked for, like the Customers page and the notification bell. That has a quiet advantage: a return booked late lands in the week of the order it belongs to, so a week's figure corrects itself instead of a saved snapshot and the orders disagreeing for ever. It also means the same two dates on `GET /reports` give exactly the same totals — both use one shared definition (`summaryGroup` in the controller), so the two screens can never drift apart.
 
-Like the rest of Reports it is **shop-wide for everybody** who may read it. The *dashboard* is the scoped one (section 9): that is about relevance in the morning, not about hiding the shop's numbers.
+Like the rest of Reports it is **scoped** (Phase 24, above): your own week, your team's week, or the shop's — and `?person=` narrows it to one person, whose week then comes without a `byStaff` table.
 
 ```json
 {
+  "scope": "team",
+  "person": null,
   "week": { "key": "2026-W44", "year": 2026, "number": 44, "from": "2026-10-26", "to": "2026-11-01",
             "isCurrent": true, "previous": "2026-W43", "next": "2026-W45", "hasNext": false },
   "summary": { "orders": 12, "revenueCents": 290553, "grossCents": 295553, "refundedCents": 5000,
                "discountCents": 1200, "taxCents": 48425, "itemsSold": 38, "ordersWithReturns": 1,
                "averageOrderCents": 24212 },
-  "previous": { "week": "2026-W43", "from": "2026-10-19", "to": "2026-10-25", "summary": { "...": "..." } },
+  "people": { "newCustomers": 3, "leadsWon": 1 },
+  "previous": { "week": "2026-W43", "from": "2026-10-19", "to": "2026-10-25",
+                "summary": { "...": "..." }, "people": { "newCustomers": 1, "leadsWon": 0 } },
   "daily": [ { "date": "2026-10-26", "orders": 2, "revenueCents": 7739, "itemsSold": 2 } ],
   "topProducts": [ { "productId": "...", "name": "Noise-Cancelling Headphones", "sku": "HP-NC1", "quantitySold": 4, "revenueCents": 79996 } ],
   "byStaff": [ { "name": "Ella Employee", "orders": 5, "revenueCents": 120400 } ],
@@ -958,6 +1080,15 @@ Like the rest of Reports it is **shop-wide for everybody** who may read it. The 
 
 - **`week`** carries everything needed to walk back and forth: the keys either side, and **`hasNext: false`** while this is the current week — there is nothing after today to look at, so the arrow stops rather than offering a week of guaranteed zeros. `from`/`to` are the Monday and the Sunday.
 - **`summary`** has exactly the same fields as `GET /reports` (above), including `averageOrderCents`, which is `0` rather than a division by zero in a week with no orders.
+- **`people`** (Phase 25) is the week's other half: `newCustomers` counts the customer
+  **records** written down during the week — a record is something a person sat down and typed,
+  which is why it is the honest measure of "somebody new was taken on", unlike an order a
+  stranger can place without anybody learning anything about them — and `leadsWon` counts the
+  people whose **first** order fell in the week. That is Phase 23's rule (*a lead is won by
+  ordering something, not by being told so*) read as a date, and nothing is stored for it, so a
+  cancelled first order quietly un-wins them. Both are scoped by the record's **owner**, because
+  these are numbers about looking after people. `previous.people` has the same two for the week
+  before, so the page can compare them like the money.
 - **`previous`** is the week before, **as numbers, not as a percentage** — the browser works out its own `+12%` from the two figures, so nothing has to be taken on trust.
 - **`daily`** always has **7 entries**, Monday first, including the closed days: a chart with gaps lies about the shape of a week.
 - **`topProducts`** is the best **5** (the Reports page gives 10 — this is a page somebody reads in a minute, not a spreadsheet). `byStaff` groups on the **name copied onto the order**, so it still reads correctly after an account is deleted. `byCategory` needs a `$lookup`, because order lines don't copy the category.
@@ -965,7 +1096,7 @@ Like the rest of Reports it is **shop-wide for everybody** who may read it. The 
 - A week that doesn't exist is a **`400`**: `2026-W54` fails the format check (`"Use a week like 2026-W44"`), and `2027-W53` passes it but still isn't a real week — most years have 52, some have 53 — so it answers `"2027-W53 is not a real week"`.
 
 ### `GET /reports/weekly.csv`
-Permission: **`export_data`**, like the other three downloads. Query: `week` (same as above).
+Permission: **`export_data`**, like the other three downloads. Query: `week` and `person` (same as above).
 
 Unlike them, this file isn't a list of records — it is **the report itself**: one row per day, `Date,Day,Orders,Items sold,Revenue`, seven rows, so there is nothing to cap. The filename is the week it is about plus the day it was taken: `week-2026-W44-2026-11-01.csv`.
 
@@ -1094,18 +1225,23 @@ than it counts as unread. That is all a bell needs.
 
 ### What it reports
 
-Three kinds, over the **last 14 days**, at most 10 of each and 20 in total, newest first.
+Six kinds, over the **last 14 days**, at most 10 of each and 20 in total, newest first.
 
 | `kind` | When | Fields besides `id`, `kind`, `at`, `unread` | Needs |
 |---|---|---|---|
 | `order_placed` | somebody **else** took an order | `orderId`, `orderNumber`, `customerName`, `totalCents`, `status`, `actorName` | `view_orders` |
 | `order_returned` | somebody **else** booked a return | `orderId`, `orderNumber`, `customerName`, `itemCount`, `refundCents`, `reason`, `restocked`, `actorName` | `view_orders` |
 | `low_stock` | a product is at or below its reorder level **now**, and dropped that far within the window | `productId`, `name`, `sku`, `stock`, `reorderLevel` | `view_products` |
+| `customer_assigned` | somebody **else** handed you a customer or a lead (section 10) | `customerId`, `email`, `name`, `status`, `actorName` | `view_orders` (the page it links to) |
+| `report_submitted` | somebody in your scope submitted a weekly report that **nobody has replied to yet** (section 17) | `reportId`, `week`, `actorName` | `review_reports` (the page it links to) |
+| `report_reviewed` | somebody **else** read and replied to **your** weekly report | `reportId`, `week`, `comment`, `actorName` | — (it is your own report) |
 
 Three rules worth knowing:
 
 - **Your own actions are left out.** You were there when you took the order; being told about it
   is noise. (`low_stock` is about the shelf rather than about a person, so it has no such rule.)
+- **`report_submitted` is a state too**, for the same reason: what is news is the week still
+  waiting for a reply, so a report that has been reviewed simply stops being listed.
 - **`low_stock` is a state, not an event.** Only products that are low *right now* appear. The
   stock movements are used only to find out *when* each one dropped that far — which is what lets
   it be sorted among the other items and counted as read or unread. A product that has been low
@@ -1359,3 +1495,103 @@ only ways to add them without it are storing binaries in MongoDB documents or dr
 in a public folder — the second of which is a stranger downloading somebody's private
 attachment by guessing a filename. It is a separate module for when storage exists, not a
 corner to cut.
+
+---
+
+## 17. Weekly reports: the words (Phase 25)
+
+Section 13's weekly report is what the server **works out** about a week: orders, money, items,
+who was on the till, how many people we took on. This section is the other half — **what the
+person says about it**, and what their manager says back.
+
+The two halves are joined by nothing but the **week** and the **person**. No number is copied
+here, which is the whole point: a return booked next Tuesday changes the week's figures (they
+are recomputed every time), and it cannot make anybody's words disagree with them, because the
+words never claimed a figure in the first place.
+
+```json
+{
+  "id": "...",
+  "week": "2026-W44",
+  "author": { "id": "...", "name": "Ella Employee" },
+  "highlights": "Sold three laptops; the window display worked.",
+  "challenges": "The card machine was down on Thursday.",
+  "nextWeek": "Chase the delayed delivery; call the two leads.",
+  "review": { "by": { "id": "...", "name": "Max Manager" }, "comment": "Good week — thanks", "at": "..." },
+  "status": "reviewed",
+  "createdAt": "...",
+  "updatedAt": "..."
+}
+```
+
+- **One report per person per week.** A unique index on `(author.id, week)` says so, so two
+  tabs submitting at once can't make two.
+- `author` is a **copy of the name**, like `createdBy` on an order: "Ella wrote this up on the
+  2nd of November" is history and must still read correctly after her account is gone. The
+  reporting line it is *read* through is a current fact, and that lives on the user
+  (`User.manager`, section 2).
+- All three paragraphs are **optional** (max 2000 characters each). A quiet week may genuinely
+  have nothing under "what got in the way", and a required field only teaches people to type
+  "n/a".
+- `review` is **absent** until somebody replies, and `status` (`submitted` | `reviewed`) is
+  **worked out from it**, never stored — the same rule as a customer's `status` and a lead's
+  `won` (section 10). Stored twice, the two could disagree, and then which one is true?
+
+**Who sees whose** is the scope from `utils/scope.js`, exactly as in sections 8, 9 and 13: your
+own, your team's, or the shop's. A report outside your scope is a **`404`**, word for word the
+same as an id that never existed.
+
+### `GET /weekly-reports`
+Permission: `view_reports` (every role has it — writing up your week is part of the job).
+
+Query: `week` (`2026-W44`), `person` (one person inside your scope, with the same rules and the
+same `404` as section 13), `status` (`submitted` | `reviewed` — asked of the `review` field
+itself, since `status` isn't stored), `page`, `limit`. Newest first.
+
+`200` → `{ items, total, page, pages, limit, scope, person }`.
+
+### `GET /weekly-reports/mine`
+Permission: `view_reports`. Query: `week` (default: **the week we are in**).
+
+`200` → `{ week, report }`, where `report` is `null` when you haven't written that week up.
+`null` is the normal answer at the start of a week, not an error.
+
+### `POST /weekly-reports`
+Permission: `view_reports`. You always write your **own**: there is no `person` to send, so
+nobody can file a report in somebody else's name.
+
+```json
+{ "week": "2026-W44", "highlights": "…", "challenges": "…", "nextWeek": "…" }
+```
+
+`201` → `{ report }`. Errors:
+- `400` `errors.week`: `"Use a week like 2026-W44"`, `"2027-W53 is not a real week"`, or
+  `"2026-W46 hasn't started yet"` — a week that hasn't happened is a row nobody would ever come
+  back and correct.
+- `409` `errors.week`: `"You have already submitted a report for 2026-W44"`.
+
+### `PATCH /weekly-reports/:id`
+Permission: `view_reports`, and it must be **your own** report (`403` otherwise — a manager may
+read their team's words, but not rewrite them).
+
+Send only what changes. `week` and `author` are refused outright (`400`, like a discount code's
+name): a report belongs to its week, and to whoever signed in to write it.
+
+`409` once it has been **reviewed**: a manager's comment would otherwise be answering words that
+have since been rewritten. `404` out of scope.
+
+### `POST /weekly-reports/:id/review`
+Permission: **`review_reports`** (admins and managers). Body: `{ "comment": "Good week" }` —
+optional, because "read it, nothing to add" is a real answer.
+
+`200` → `{ report }`, now `status: "reviewed"`. Errors:
+- `403` `"You can't review your own report"` — a rule about the act, not about the role: an
+  admin writes a weekly report too.
+- `409` `"Max Manager has already reviewed this report"` — one reply, so a second opinion can't
+  quietly overwrite the first one's words.
+- `404` for a report outside your scope, word for word the same as an unknown id.
+
+There is **no delete**, and no "approve"/"reject". A weekly report is a conversation between two
+people, not a form being processed — and a shop of this size does not need a workflow with
+states in it. The notification bell (section 15) tells a manager that a week is waiting and the
+writer that theirs has been read, both worked out from the fields above.
