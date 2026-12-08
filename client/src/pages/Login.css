@@ -52,46 +52,6 @@
   font-size: 0.85rem;
 }
 
-/* ----- Test accounts box ----- */
-.login-accounts {
-  margin-top: 24px;
-  padding-top: 16px;
-  border-top: 1px solid var(--border);
-}
-
-.login-accounts-title {
-  font-size: 0.8rem;
-  font-weight: 600;
-  color: var(--text-muted);
-  text-transform: uppercase;
-  letter-spacing: 0.05em;
-  margin-bottom: 8px;
-}
-
-.login-account {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  padding: 6px 0;
-  font-size: 0.85rem;
-}
-
-/* Role on top, "email / password" below — emails are too long to fit side by side */
-.login-account-role {
-  display: block;
-  font-weight: 600;
-  text-transform: capitalize;
-}
-
-.login-account-creds {
-  display: block;
-  color: var(--text-muted);
-  font-family: ui-monospace, Consolas, monospace;
-  font-size: 0.8rem;
-  overflow-wrap: anywhere; /* wrap on very narrow phones instead of overflowing */
-}
-
 @media (max-width: 480px) {
   .login-card {
     padding: 24px 20px;

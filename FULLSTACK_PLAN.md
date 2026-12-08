@@ -243,7 +243,7 @@ Lists are **paginated on the server** and return `{ items, total, page, pages }`
   - **New files:**
     - `render.yaml` (one Render web service; the build uses `--include=dev` because Vite is a dev dependency; random JWT secrets are generated; `MONGODB_URI` is asked for).
     - `npm run create-admin -w server` (the first admin on a real database).
-    - `VITE_SHOW_STARTER_ACCOUNTS` (an optional public demo).
+    - `VITE_SHOW_STARTER_ACCOUNTS` (an optional public demo). **Removed later:** the quick-fill list of demo logins came off the login page, so this flag no longer exists anywhere.
     - `DEPLOYMENT.md` (step by step: GitHub → Atlas → Render → first admin → checks).
   - **Checked locally in production mode (port 5050):** React is served, a refresh on `/orders` works, assets are cached, the CSP/HSTS headers are present, the API returns JSON 404s, the login cookies are `HttpOnly; Secure; SameSite=Strict`, and the bundle has 0 demo passwords.
   - **Not done (needs you):** actually going online. That needs your GitHub, MongoDB Atlas and Render accounts, and the code pushed, which needs commits. Follow `DEPLOYMENT.md`, or ask me to help step by step.

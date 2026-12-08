@@ -77,8 +77,6 @@ npm run seed
 Remove-Item Env:MONGODB_URI
 ```
 
-To show the demo logins on the login page, set **`VITE_SHOW_STARTER_ACCOUNTS`** to `true` in Render (*Environment*) and redeploy (it's read while building React). Remember: then **anyone** can log in as the demo admin and change things — re-run the seed now and then to reset.
-
 ## 5. Check it works
 
 - `https://<name>.onrender.com/api/health` → `{"status":"ok","database":"connected"}`
@@ -101,7 +99,6 @@ git push
 | Chat (Socket.IO) | Vite also proxies `/socket.io` (with `ws: true`) to :5000 | already the same origin — nothing to proxy |
 | Cookies | `HttpOnly`, `SameSite=Strict` | also `Secure` (HTTPS only) |
 | Settings | `server/.env` | Render's *Environment* page |
-| Starter accounts on login page | shown | hidden (unless `VITE_SHOW_STARTER_ACCOUNTS=true`) |
 | `npm run seed` | allowed | refused (it would wipe real data) |
 | Proxy | none | `trust proxy` = 1, so the rate limit sees real visitor IPs |
 

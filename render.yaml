@@ -21,7 +21,3 @@ services:
         generateValue: true
       - key: JWT_REFRESH_SECRET
         generateValue: true
-      # Public demo? Set to "true" to show the starter accounts on the login page
-      # (only do this with the demo data from `npm run seed` — anyone can then log in as admin!)
-      - key: VITE_SHOW_STARTER_ACCOUNTS
-        value: "false"

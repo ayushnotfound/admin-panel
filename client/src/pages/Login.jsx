@@ -3,20 +3,6 @@ import { Navigate, useLocation, useNavigate } from 'react-router-dom'
 import { useAuth } from '../context/AuthContext'
 import './Login.css'
 
-// The starter accounts created by `npm run seed` (server/src/seed/seed.js).
-// Shown in development, or in a public DEMO build made with VITE_SHOW_STARTER_ACCOUNTS=true.
-// Both values are replaced at BUILD time, so in a normal production build this list — passwords
-// included — isn't even part of the files sent to visitors.
-const showStarterAccounts = import.meta.env.DEV || import.meta.env.VITE_SHOW_STARTER_ACCOUNTS === 'true'
-const starterAccounts = showStarterAccounts
-  ? [
-      { label: 'admin', email: 'admin@demo.com', password: 'Admin@123' },
-      { label: 'manager', email: 'manager@demo.com', password: 'Manager@123' },
-      { label: 'employee', email: 'employee@demo.com', password: 'Employee@123' },
-      { label: 'new hire', email: 'newhire@demo.com', password: 'Welcome@123' },
-    ]
-  : []
-
 function Login() {
   const { user, isLoading, login } = useAuth()
   const navigate = useNavigate()
@@ -56,13 +42,6 @@ function Login() {
       setError(Object.values(err.errors ?? {})[0] || err.message)
       setIsSubmitting(false)
     }
-  }
-
-  // Fill the form with a starter account (handy for demos)
-  const fillAccount = (account) => {
-    setEmail(account.email)
-    setPassword(account.password)
-    setError('')
   }
 
   return (
@@ -108,25 +87,6 @@ function Login() {
             {isSubmitting ? 'Signing in…' : 'Sign in'}
           </button>
         </form>
-
-        {starterAccounts.length > 0 && (
-          <div className="login-accounts">
-            <p className="login-accounts-title">Starter accounts (development only)</p>
-            {starterAccounts.map((account) => (
-              <div key={account.email} className="login-account">
-                <div>
-                  <span className="login-account-role">{account.label}</span>
-                  <span className="login-account-creds">
-                    {account.email} / {account.password}
-                  </span>
-                </div>
-                <button type="button" className="btn btn-small" onClick={() => fillAccount(account)}>
-                  Use
-                </button>
-              </div>
-            ))}
-          </div>
-        )}
       </div>
     </div>
   )
