@@ -61,7 +61,7 @@ Open **http://localhost:5173** and log in:
 | Admin | `admin@demo.com` | `Admin@123` |
 | Manager | `manager@demo.com` | `Manager@123` |
 | Employee | `employee@demo.com` | `Employee@123` |
-| Viewer | `viewer@demo.com` | `Viewer@123` |
+| Viewer (retired role — seeded deactivated, cannot log in) | `viewer@demo.com` | `Viewer@123` |
 | New hire (must change password) | `newhire@demo.com` | `Welcome@123` |
 
 ## Commands
