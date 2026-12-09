@@ -49,6 +49,16 @@ The file **`render.yaml`** in the project already describes everything (build an
    - starts the server with `NODE_ENV=production` and checks `/api/health`
 5. When it says **Live**, open the `https://<name>.onrender.com` address. You should see the login page.
 
+> **Which Node.js does it build with?** The file **`.node-version`** pins one exact version
+> (`26.7.0`). Render looks at `NODE_VERSION`, then `.node-version`, then `.nvmrc`, then
+> `engines.node` — so this file wins over the `">=22.9"` in `package.json`, which stays as the
+> honest *minimum* the code needs (it is what npm checks on your own PC). Pinning matters
+> because `>=22.9` means "newest Node there is": a rebuild months from now could quietly
+> land on a new major version and fail a build that worked, with nothing changed in the code.
+> One exact version means a rebuild of the same commit produces the same thing. Render
+> advises against a bare major like `26` for that same reason — it drifts too. To move up,
+> edit this file deliberately, after `npm run build` and `npm test` pass on that version locally.
+
 ## 4. Create the first account
 
 Accounts are only created by admins — so someone has to be the first one. Pick **one** option:
