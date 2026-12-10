@@ -533,7 +533,7 @@ Kept for later, one at a time: suppliers & purchase orders, product images (need
 
 ## Verification
 
-- **Automated (server):** `npm test` uses Node's built-in test runner + supertest against the `admin_panel_test` database — **556 tests** after Phase 25. It covers login, wrong password, refresh, logout killing the refresh token, `mustChangePassword` blocking, the **role × endpoint permission matrix**, the user rank rules, the last-admin rule, order stock reduce/restore and the status transitions, stock movements with every reason, order paperwork, returns and refunds, the reports and their CSV files, and discount codes with tax.
+- **Automated (server):** `npm test` uses Node's built-in test runner + supertest against the `admin_panel_test` database — **571 tests**. It covers login, wrong password, refresh, logout killing the refresh token, `mustChangePassword` blocking, the **role × endpoint permission matrix**, the user rank rules, the last-admin rule, order stock reduce/restore and the status transitions, stock movements with every reason, order paperwork, returns and refunds, the reports and their CSV files, and discount codes with tax.
 - **API by hand:** without a cookie, `curl http://127.0.0.1:5000/api/users` → 401. Logged in as the viewer, `POST /api/products` → 403. This proves the rules are now really enforced, which DummyJSON never did.
 - **Browser checklist per role:**
 
