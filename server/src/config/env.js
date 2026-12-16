@@ -14,10 +14,15 @@ const nodeEnv = process.env.NODE_ENV || 'development'
 const required = ['MONGODB_URI', 'JWT_ACCESS_SECRET', 'JWT_REFRESH_SECRET']
 const missing = required.filter((name) => !process.env[name])
 if (missing.length > 0) {
-  throw new Error(
-    `Missing environment variable(s): ${missing.join(', ')}. ` +
-      'Copy server/.env.example to server/.env and fill it in.',
-  )
+  // How you FIX this depends on where the server is running, so the hint does too. On your own
+  // machine the values come from server/.env. A hosting service has no such file — there you type
+  // them into its own settings page, and a .env file must never be committed to get them there,
+  // because GitHub would then have your secrets in it.
+  const hint =
+    nodeEnv === 'production'
+      ? "Set them in your hosting service's environment settings (on Render: the service's Environment page), then deploy again."
+      : 'Copy server/.env.example to server/.env and fill it in.'
+  throw new Error(`Missing environment variable(s): ${missing.join(', ')}. ${hint}`)
 }
 
 // Two different secrets, so a refresh token can never be used as an access token (or the reverse)
