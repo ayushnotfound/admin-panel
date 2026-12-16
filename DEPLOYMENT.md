@@ -50,7 +50,8 @@ The file **`render.yaml`** in the project already describes everything (build an
 5. When it says **Live**, open the `https://<name>.onrender.com` address. You should see the login page.
 
 > **Which Node.js does it build with?** The file **`.node-version`** pins one exact version
-> (`26.7.0`). Render looks at `NODE_VERSION`, then `.node-version`, then `.nvmrc`, then
+> (`24.22.1`, Render’s own default — a version its builder is known to stock). Render looks
+> at `NODE_VERSION`, then `.node-version`, then `.nvmrc`, then
 > `engines.node` — so this file wins over the `">=22.9"` in `package.json`, which stays as the
 > honest *minimum* the code needs (it is what npm checks on your own PC). Pinning matters
 > because `>=22.9` means "newest Node there is": a rebuild months from now could quietly
